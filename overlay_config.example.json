@@ -5,6 +5,7 @@
         "output_dir": "generated_videos"
     },
     "processing": {
+        "overlay_backend": "fifo",
         "default_refresh_rate_hz": 14.985,
         "fit_time_offset_seconds": 0.0,
         "fit_time_offsets": [],

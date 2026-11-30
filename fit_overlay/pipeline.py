@@ -7,6 +7,7 @@ import multiprocessing
 import os
 import queue
 import shutil
+import subprocess
 import tempfile
 import threading
 import traceback
@@ -120,14 +121,15 @@ class OverlaySpec:
 
 
 @dataclass(frozen=True)
-class _OverlayFifo:
-    """オーバーレイFIFOのパスとフレームフォーマット情報。"""
+class _OverlayInput:
+    """オーバーレイ入力のパスとフレームフォーマット情報。"""
 
     spec: OverlaySpec
     path: Path
     width: int
     height: int
     first_frame: np.ndarray  # _setup_fifosで描画済みのframe 0
+    rawvideo: bool = True
 
 
 @dataclass(frozen=True)
@@ -1208,6 +1210,11 @@ class OverlayVideoProcessor:
     def _process_video_inner(
         self, video_path: Path, overlays: list[OverlaySpec]
     ) -> None:
+        backend = self.config.overlay_backend
+        if backend not in ("fifo", "temp_files"):
+            raise ValueError(f"未対応のprocessing.overlay_backendです: {backend}")
+        if backend == "fifo" and not hasattr(os, "mkfifo"):
+            raise ValueError("この環境ではfifoを使用できません。overlay_backendにtemp_filesを指定してください。")
         with _timed_step("ffprobe", path=video_path):
             video_info = ffmpeg.probe(
                 str(video_path),
@@ -1262,6 +1269,17 @@ class OverlayVideoProcessor:
                 overlay=spec.config.id,
             ):
                 spec.frame_maker.prepare_video(shot_time, video_length)
+
+        logger.info("overlay_backend=%s video=%s", backend, video_path)
+        if backend == "temp_files":
+            with tempfile.TemporaryDirectory(prefix="fit_overlay_") as directory:
+                inputs = self._write_overlay_videos(overlays, Path(directory), video_length)
+                self._compose_video(
+                    video_path, inputs, video_length=video_length,
+                    video_fps=video_fps, layout_scale=scale, has_audio=has_audio,
+                    canvas_geometry=canvas_geometry,
+                )
+            return
 
         fifo_dir = Path(tempfile.mkdtemp(prefix="fit_overlay_"))
         threads: list[threading.Thread] = []
@@ -1795,9 +1813,75 @@ class OverlayVideoProcessor:
                 data_end,
             )
 
+    def _write_overlay_videos(
+        self, overlays: list[OverlaySpec], directory: Path, duration: float
+    ) -> list[_OverlayInput]:
+        """各レイヤーを可逆RGB/RGBA MOVに保存する。呼び出し元が作業領域を削除する。"""
+        inputs = []
+        for index, spec in enumerate(overlays):
+            maker = spec.frame_maker
+            first = maker.make_frame(0.0)
+            if maker.has_alpha:
+                first = self._rgba_frame(first)
+            height, width = first.shape[:2]
+            # 設定のidをファイル名に使わず、OSの予約名やパス区切りを避ける。
+            path = directory / f"overlay_{index:04d}.mov"
+            stream = ffmpeg.input(
+                "pipe:0", format="rawvideo",
+                pix_fmt="rgba" if maker.has_alpha else "rgb24",
+                s=f"{width}x{height}", r=maker.fps,
+            )
+            command = ffmpeg.compile(
+                ffmpeg.output(stream, str(path), vcodec="qtrle",
+                              pix_fmt="argb" if maker.has_alpha else "rgb24"),
+                cmd=str(self.config.ffmpeg_binary), overwrite_output=True,
+            )
+            count = max(1, int(np.ceil(duration * maker.fps)))
+            with _timed_step("write_overlay_video", overlay=spec.config.id, frames=count):
+                # stderrをPIPEに溜めると、大量のログでエンコーダーが停止するためファイルへ。
+                with tempfile.TemporaryFile() as stderr:
+                    process = subprocess.Popen(
+                        command, stdin=subprocess.PIPE,
+                        stdout=subprocess.DEVNULL, stderr=stderr,
+                    )
+                    try:
+                        try:
+                            for frame_index in range(count):
+                                frame = first if frame_index == 0 else maker.make_frame(frame_index / maker.fps)
+                                if maker.has_alpha:
+                                    frame = self._rgba_frame(frame)
+                                if frame.shape != first.shape or frame.dtype != np.uint8:
+                                    raise ValueError(f"overlay frameの寸法または型が不正です: {spec.config.id}")
+                                process.stdin.write(np.ascontiguousarray(frame).tobytes())
+                            process.stdin.close()
+                        except BrokenPipeError:
+                            process.wait()
+                            stderr.seek(0)
+                            raise RuntimeError(
+                                f"一時動画の生成に失敗しました: {spec.config.id}\n"
+                                + stderr.read().decode("utf-8", errors="replace")
+                            ) from None
+                        if process.wait() != 0:
+                            stderr.seek(0)
+                            raise RuntimeError(
+                                f"一時動画の生成に失敗しました: {spec.config.id}\n"
+                                + stderr.read().decode("utf-8", errors="replace")
+                            )
+                    finally:
+                        if process.poll() is None:
+                            process.kill()
+                        process.wait()
+                        if not process.stdin.closed:
+                            try:
+                                process.stdin.close()
+                            except BrokenPipeError:
+                                pass
+            inputs.append(_OverlayInput(spec, path, width, height, first, rawvideo=False))
+        return inputs
+
     def _setup_fifos(
         self, overlays: list[OverlaySpec], fifo_dir: Path
-    ) -> list[_OverlayFifo]:
+    ) -> list[_OverlayInput]:
         fifo_infos = []
         for spec in overlays:
             # frame 0 をここで1度だけ描画してサイズ取得に使い、スレッドへ渡す。
@@ -1809,7 +1893,7 @@ class OverlayVideoProcessor:
             fifo_path = fifo_dir / spec.config.id
             os.mkfifo(fifo_path)
             fifo_infos.append(
-                _OverlayFifo(
+                _OverlayInput(
                     spec=spec,
                     path=fifo_path,
                     width=width,
@@ -1821,7 +1905,7 @@ class OverlayVideoProcessor:
 
     def _write_frames_to_fifo_safe(
         self,
-        fi: _OverlayFifo,
+        fi: _OverlayInput,
         duration: float,
         errors: list[BaseException],
         errors_lock: threading.Lock,
@@ -1836,7 +1920,7 @@ class OverlayVideoProcessor:
             with errors_lock:
                 errors.append(exc)
 
-    def _write_frames_to_fifo(self, fi: _OverlayFifo, duration: float) -> None:
+    def _write_frames_to_fifo(self, fi: _OverlayInput, duration: float) -> None:
         frame_maker = fi.spec.frame_maker
         frame_count = max(1, int(np.ceil(duration * frame_maker.fps)))
         with _timed_step(
@@ -1883,7 +1967,7 @@ class OverlayVideoProcessor:
     def _compose_video(
         self,
         video_path: Path,
-        fifo_infos: list[_OverlayFifo],
+        fifo_infos: list[_OverlayInput],
         *,
         video_length: float,
         video_fps: float,
@@ -1926,13 +2010,13 @@ class OverlayVideoProcessor:
         # JSON配列の順番を重なり順として、任意個のoverlayを合成する。
         for fi in fifo_infos:
             pix_fmt = "rgba" if fi.spec.frame_maker.has_alpha else "rgb24"
-            layer = ffmpeg.input(
-                str(fi.path),
-                format="rawvideo",
-                pix_fmt=pix_fmt,
-                s=f"{fi.width}x{fi.height}",
-                r=fi.spec.frame_maker.fps,
-            )
+            if fi.rawvideo:
+                layer = ffmpeg.input(
+                    str(fi.path), format="rawvideo", pix_fmt=pix_fmt,
+                    s=f"{fi.width}x{fi.height}", r=fi.spec.frame_maker.fps,
+                )
+            else:
+                layer = ffmpeg.input(str(fi.path)).video
             if layout_scale != 1.0:
                 layer = layer.filter(
                     "scale",
@@ -1954,6 +2038,8 @@ class OverlayVideoProcessor:
             output_path = self.config.output_dir / f"{video_path.stem}_output.mp4"
             output_options = self._composited_output_options()
             copy_audio = self.config.copy_audio and has_audio
+        if any(not fi.rawvideo for fi in fifo_infos):
+            output_options["t"] = video_length
         temp_output_path = (
             self.config.output_dir
             / f".{output_path.stem}.{os.getpid()}.part{output_path.suffix}"

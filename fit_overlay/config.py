@@ -458,6 +458,7 @@ class ProcessorConfig:
     ffmpeg_binary: Path = Path("/usr/bin/ffmpeg")
     ffprobe_binary: Path = Path("/usr/bin/ffprobe")
     max_parallel_videos: int = 1
+    overlay_backend: str = "fifo"
 
 
 def load_processor_config(path: Path) -> ProcessorConfig:
@@ -546,6 +547,10 @@ def load_processor_config(path: Path) -> ProcessorConfig:
             "processing.max_fit_duration_minutes",
         )
 
+    overlay_backend = processing.get("overlay_backend", "fifo")
+    if overlay_backend not in ("fifo", "temp_files"):
+        raise ValueError("processing.overlay_backendはfifoまたはtemp_filesを指定してください。")
+
     output_mode = str(encoding.get("output_mode", "composited"))
     if output_mode not in {"composited", "transparent_overlay"}:
         raise ValueError(
@@ -622,6 +627,7 @@ def load_processor_config(path: Path) -> ProcessorConfig:
             encoding.get("ffprobe_binary", "/usr/bin/ffprobe"),
         ),
         max_parallel_videos=int(processing.get("max_parallel_videos", 1)),
+        overlay_backend=overlay_backend,
     )
 
 

@@ -71,6 +71,41 @@ You can also run without JSON to use the built-in default layout:
 python fit2mp4.py /path/to/media_dir /path/to/activity.fit /path/to/output_dir
 ```
 
+## Overlay transfer backend / オーバーレイの受け渡し方式
+
+`processing.overlay_backend` selects `fifo` (default, existing POSIX FIFO
+streaming) or `temp_files` (lossless intermediate MOV files). For example:
+
+```json
+"processing": {
+    "overlay_backend": "temp_files",
+    "max_parallel_videos": 1
+}
+```
+
+`temp_files` renders each enabled overlay sequentially to a QuickTime Animation
+(`qtrle`) MOV at its own refresh rate, preserving RGB/RGBA pixels. FFmpeg then
+composites these files in JSON order using the existing positioning and scaling.
+Both composited and transparent outputs are supported; final duration is limited
+to the source video duration. Intermediate files use the OS temporary directory
+and are deleted after success or an exception. Force-killing the application or
+power loss can leave temporary files behind. Allow sufficient temporary disk
+space: lossless overlays can be large, and parallel videos each need their own
+working space. The FFmpeg build must include the `qtrle` encoder.
+
+一時動画方式は `processing.overlay_backend: "temp_files"` で有効にします。
+省略時は従来の `fifo` です。`auto` は未対応です。一時動画は各overlayの
+更新頻度・透過を維持し、JSON順に合成します。成功時・例外発生時に一時ファイルを
+削除しますが、強制終了時には残る場合があります。OSの一時領域に十分な空き容量が
+必要です。この設定は元動画へのオーバーレイ生成にのみ適用され、静止画・プレビュー・
+カメラ映像なしの動画生成には影響しません。
+
+This removes the FIFO dependency for this path only. Parallel processing still
+uses `fork`; native Windows support is not yet verified. Use
+`max_parallel_videos: 1` when testing portability and configure the FFmpeg/FFprobe
+executable paths for the target environment. This option alone does not establish
+Windows support for the whole application.
+
 ## Configuration Notes
 
 - `overlay_config.json` is intentionally ignored by Git because it usually contains local paths.
