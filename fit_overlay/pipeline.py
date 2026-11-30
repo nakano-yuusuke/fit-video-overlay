@@ -868,7 +868,7 @@ class OverlayVideoProcessor:
         """FITと全派生列を、すべての出力機能で共有できる形へ準備する。"""
         max_duration = (
             None
-            if self.config.max_fit_duration_minutes is None
+            if self.config.standalone_video.enabled or self.config.max_fit_duration_minutes is None
             else pd.Timedelta(minutes=self.config.max_fit_duration_minutes)
         )
         with _timed_step("load_fit_data", path=self.config.fit_path):
@@ -966,7 +966,7 @@ class OverlayVideoProcessor:
             ",".join(overlay.id for overlay in enabled_overlays),
         )
         prepared = self._prepare_media_data()
-        if self.config.contact_sheet.enabled:
+        if self.config.contact_sheet.enabled and not self.config.standalone_video.enabled:
             self._generate_contact_sheet(prepared)
         self.overlay_factory = OverlayFactory(
             prepared.points_of_interest,
@@ -981,6 +981,11 @@ class OverlayVideoProcessor:
         for spec in overlays:
             with _timed_step("warmup_overlay", overlay=spec.config.id):
                 spec.frame_maker.warmup()
+
+        if self.config.standalone_video.enabled:
+            from .standalone_video import render_standalone_video
+            render_standalone_video(self, prepared.data, overlays)
+            return
 
         media_paths = sorted(
             p
@@ -1149,7 +1154,7 @@ class OverlayVideoProcessor:
             raise
 
     def _validate_paths(self) -> None:
-        if not self.config.mp4_dir.is_dir():
+        if not self.config.standalone_video.enabled and not self.config.mp4_dir.is_dir():
             raise NotADirectoryError(self.config.mp4_dir)
         if not self.config.fit_path.is_file():
             raise FileNotFoundError(self.config.fit_path)

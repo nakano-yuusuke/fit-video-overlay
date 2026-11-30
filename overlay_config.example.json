@@ -1,4 +1,12 @@
 {
+    "standalone_video": {
+        "enabled": false,
+        "fps": 30,
+        "filename": "fit_replay.mp4",
+        "start_time": null,
+        "end_time": null,
+        "playback_speed": 1
+    },
     "input": {
         "mp4_dir": "videos",
         "fit_path": "activity.fit",

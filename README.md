@@ -106,6 +106,69 @@ uses `fork`; native Windows support is not yet verified. Use
 executable paths for the target environment. This option alone does not establish
 Windows support for the whole application.
 
+## Video generation without camera footage
+
+Follow maps (`viewport_mode: "follow"`) keep one local bitmap, normally twice
+the viewport width and height. Before a frame would leave that bitmap, the map
+is regenerated around the sampled position at the same scale. Buffer dimensions
+shrink automatically to respect the existing pixel limit; a viewport exceeding
+that limit still fails. `track_margin_m` only controls overview bounds, not the
+follow buffer. Old bitmaps are released and disk tile caching is reused. Track
+history, route lines and POIs are redrawn in the new local coordinates. This also
+applies to camera-video overlays and handles large position jumps during fast
+playback. `route_overview` keeps its existing full-route behavior.
+
+`follow` 地図は現在地周辺の画像を保持し、表示範囲が収まらなくなると同じ縮尺で
+作り直します。画像は通常、表示画面の縦横それぞれ2倍で、既存のサイズ上限内に
+収めます。走行軌跡・予定コース・POIは切り替え先でも表示します。
+この動作に追加のJSON設定は不要です。
+
+Set `standalone_video.enabled` to `true` in a separate config and run the usual
+`python fit2mp4.py --config <config.json>` command. No `input.mp4_dir` is required.
+Existing overlays are drawn in JSON order on `videos.background_color`, at
+`layout.reference_resolution` (3840 × 2160 when omitted). For a full-screen map,
+place a `map` overlay first at `(0, 0)` with the canvas width and height and
+`viewport_mode: "follow"`. Use `encoding.output_mode: "transparent_overlay"` and
+a `.mov` filename for transparent QuickTime Animation output; composited output
+uses `.mp4` and the existing encoder settings. There is no audio.
+
+```json
+"standalone_video": {
+    "enabled": true,
+    "fps": 30,
+    "filename": "fit_replay.mp4",
+    "start_time": "2024-12-21 22:54:23",
+    "end_time": null,
+    "playback_speed": 60
+}
+```
+
+`fps` defaults to 30, `playback_speed` to 1, and `filename` to `fit_replay.mp4`
+(`fit_replay.mov` in transparent mode). A filename must not contain directories.
+Files are written below `input.output_dir`; an existing output is replaced only
+after successful encoding. Start/end timestamps without a timezone are Japanese
+time (Asia/Tokyo); explicit UTC offsets are also accepted. Omitted or null bounds
+use the complete FIT recording, **after FIT timestamp corrections**. This mode
+ignores `processing.max_fit_duration_minutes` so its default 60-minute limit does
+not truncate the ride. Requested bounds are intersected with the FIT range and
+clipping is logged. An empty or zero-duration intersection is an error. Output
+duration is the selected FIT duration divided by playback speed, rounded up to a
+whole output frame. Frames sample the interval from its start, excluding its end.
+
+Overlay `refresh_rate_hz` remains the update rate per **output** second. Each
+layer samples FIT time at that cadence multiplied by playback speed. Existing
+interpolation and missing-data behavior is preserved. Media time offsets,
+contact sheets, and source-media still exports do not run in this mode.
+Camera overlap and DNF times are not inferred; select bounds in the dedicated
+JSON. Route-margin and next-PC overlays can be disabled for post-DNF walking.
+
+カメラ映像なしで生成する場合は、専用JSONで `standalone_video.enabled` を
+`true` にします。開始・終了時刻は省略するとFIT全体、時差のない日時指定は
+日本時間として扱います。FIT記録範囲外は切り詰め、重なりがなければエラーに
+なります。`fps` は完成動画のFPS、`playback_speed` は再生倍率です。
+背景色・解像度・出力フォルダー・各オーバーレイは既存の設定を使います。
+このモードでは音声・コンタクトシート・元動画からの静止画書き出しは生成しません。
+
 ## Configuration Notes
 
 - `overlay_config.json` is intentionally ignored by Git because it usually contains local paths.
