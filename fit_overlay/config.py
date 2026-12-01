@@ -416,6 +416,61 @@ OverlayDefinition = (
 
 
 @dataclass(frozen=True)
+class StandaloneVideoConfig:
+    enabled: bool = False
+    fps: float = 30.0
+    filename: str = "fit_replay.mp4"
+    start_time: datetime.datetime | None = None
+    end_time: datetime.datetime | None = None
+    playback_speed: float = 1.0
+
+
+def _parse_standalone_video(raw: Any, output_mode: str) -> StandaloneVideoConfig:
+    if raw is None:
+        return StandaloneVideoConfig()
+    if not isinstance(raw, dict):
+        raise ValueError("standalone_videoはオブジェクトで指定してください。")
+    unknown = set(raw) - {"enabled", "fps", "filename", "start_time", "end_time", "playback_speed"}
+    if unknown:
+        raise ValueError(f"standalone_videoに未対応の設定があります: {sorted(unknown)}")
+    enabled = raw.get("enabled", False)
+    if not isinstance(enabled, bool):
+        raise ValueError("standalone_video.enabledは真偽値で指定してください。")
+    suffix = ".mov" if output_mode == "transparent_overlay" else ".mp4"
+    filename = raw.get("filename", "fit_replay" + suffix)
+    if (not isinstance(filename, str) or not filename or "/" in filename
+            or "\\" in filename or Path(filename).suffix.lower() != suffix):
+        raise ValueError(f"standalone_video.filenameはディレクトリを含まない{suffix}ファイル名にしてください。")
+    def timestamp(key):
+        value = raw.get(key)
+        if value is None:
+            return None
+        try:
+            value = datetime.datetime.fromisoformat(value)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"standalone_video.{key}はISO日時で指定してください。") from exc
+        if value.tzinfo is None:
+            value = value.replace(tzinfo=ZoneInfo("Asia/Tokyo"))
+        return value.astimezone(datetime.timezone.utc)
+    def positive(key, default):
+        value = raw.get(key, default)
+        if isinstance(value, bool):
+            raise ValueError(f"standalone_video.{key}は正の有限数で指定してください。")
+        number = _positive_float(value, f"standalone_video.{key}")
+        if not math.isfinite(number):
+            raise ValueError(f"standalone_video.{key}は正の有限数で指定してください。")
+        return number
+    start, end = timestamp("start_time"), timestamp("end_time")
+    if start is not None and end is not None and start >= end:
+        raise ValueError("standalone_videoの終了時刻は開始時刻より後にしてください。")
+    return StandaloneVideoConfig(
+        enabled=enabled, filename=filename, start_time=start, end_time=end,
+        fps=positive("fps", 30),
+        playback_speed=positive("playback_speed", 1),
+    )
+
+
+@dataclass(frozen=True)
 class ProcessorConfig:
     """入力、エンコード、オーバーレイ定義をまとめた実行設定。"""
 
@@ -423,6 +478,7 @@ class ProcessorConfig:
     fit_path: Path
     output_dir: Path
     overlays: tuple[OverlayDefinition, ...]
+    standalone_video: StandaloneVideoConfig = StandaloneVideoConfig()
     route_progress: RouteProgressFeatureConfig = RouteProgressFeatureConfig()
     route_margin: RouteMarginFeatureConfig = RouteMarginFeatureConfig()
     grade: GradeFeatureConfig = GradeFeatureConfig()
@@ -458,6 +514,7 @@ class ProcessorConfig:
     ffmpeg_binary: Path = Path("/usr/bin/ffmpeg")
     ffprobe_binary: Path = Path("/usr/bin/ffprobe")
     max_parallel_videos: int = 1
+    overlay_backend: str = "fifo"
 
 
 def load_processor_config(path: Path) -> ProcessorConfig:
@@ -546,6 +603,10 @@ def load_processor_config(path: Path) -> ProcessorConfig:
             "processing.max_fit_duration_minutes",
         )
 
+    overlay_backend = processing.get("overlay_backend", "fifo")
+    if overlay_backend not in ("fifo", "temp_files"):
+        raise ValueError("processing.overlay_backendはfifoまたはtemp_filesを指定してください。")
+
     output_mode = str(encoding.get("output_mode", "composited"))
     if output_mode not in {"composited", "transparent_overlay"}:
         raise ValueError(
@@ -562,11 +623,13 @@ def load_processor_config(path: Path) -> ProcessorConfig:
     if video_gop_size is not None:
         video_gop_size = _positive_int(video_gop_size, "encoding.gop_size")
 
+    standalone_video = _parse_standalone_video(raw.get("standalone_video"), output_mode)
     output_dir = _resolve_path(base_dir, _required(input_config, "output_dir"))
     contact_sheet = _parse_contact_sheet(raw.get("contact_sheet"), output_dir)
 
     return ProcessorConfig(
-        mp4_dir=_resolve_path(base_dir, _required(input_config, "mp4_dir")),
+        mp4_dir=_resolve_path(base_dir, input_config.get("mp4_dir", ".") if standalone_video.enabled else _required(input_config, "mp4_dir")),
+        standalone_video=standalone_video,
         fit_path=_resolve_path(
             base_dir,
             input_config.get("fit_path", resources.fit_path)
@@ -622,6 +685,7 @@ def load_processor_config(path: Path) -> ProcessorConfig:
             encoding.get("ffprobe_binary", "/usr/bin/ffprobe"),
         ),
         max_parallel_videos=int(processing.get("max_parallel_videos", 1)),
+        overlay_backend=overlay_backend,
     )
 
 

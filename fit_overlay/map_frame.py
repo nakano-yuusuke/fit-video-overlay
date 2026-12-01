@@ -277,6 +277,9 @@ class MapStaticFrameMaker(FrameMaker):
         # warmup() で事前生成した full_image を fork で子プロセスへ引き継ぐため保持する。
         if self.viewport_mode != "route_overview":
             self.full_image = None
+            self.geometry = None
+            self.track_points = None
+            self.track_times = None
 
         # FITの記録範囲外では全データへフォールバックせず、No dataを表示する。
         if end_time < self.data.index[0] or shot_time > self.data.index[-1]:
@@ -342,19 +345,56 @@ class MapStaticFrameMaker(FrameMaker):
                 track_margin_m=self.track_margin_m,
             )
         else:
-            self.geometry = MapGeometry.from_positions(
-                positions,
-                pixels_per_meter=self.pixels_per_meter,
-                display_width_m=self.display_width_m,
-                display_height_m=self.display_height_m,
-                viewport_width_px=self.viewport_width,
-                viewport_height_px=self.viewport_height,
-                track_margin_m=self.track_margin_m,
-            )
+            # Follow maps are created lazily around the actual sampled position,
+            # including interpolation. Never size a bitmap from the full ride.
+            self.window_has_position = True
+            return
         self._build_track_points()
         self.window_has_position = True
         if self.debug:
             logger.debug("map_bbox bbox=%s", self.geometry.bbox)
+
+    def _ensure_follow_map(self, lon: float, lat: float) -> None:
+        """Keep a bounded local bitmap covering the complete current viewport."""
+        if self.geometry is not None and self.full_image is not None:
+            geometry = self.geometry
+            cx, cy = geometry.position_to_pixels(
+                lon, lat, image_width=geometry.width_px,
+                image_height=geometry.height_px, clip=False,
+            )
+            left = cx - self.viewport_width // 2
+            top = cy - self.viewport_height // 2
+            if (0 <= left and left + self.viewport_width <= geometry.width_px
+                    and 0 <= top and top + self.viewport_height <= geometry.height_px):
+                return
+
+        # Keep about half a screen of spare map on each side. Unlike overview,
+        # follow must not expand this buffer using the route's track_margin_m.
+        limit = self.renderer.max_image_pixels
+        viewport_pixels = self.viewport_width * self.viewport_height
+        if viewport_pixels > limit:
+            raise ValueError(
+                "地図の表示画面自体が画像サイズ上限を超えています: "
+                f"{self.viewport_width}x{self.viewport_height}px。解像度を下げてください。"
+            )
+        factor = min(2.0, np.sqrt(limit / viewport_pixels))
+        width = max(self.viewport_width, int(self.viewport_width * factor) // 2 * 2)
+        height = max(self.viewport_height, int(self.viewport_height * factor) // 2 * 2)
+        geometry = MapGeometry.from_positions(
+            pd.DataFrame({"position_long": [lon], "position_lat": [lat]}),
+            pixels_per_meter=self.pixels_per_meter,
+            display_width_m=width / self.pixels_per_meter,
+            display_height_m=height / self.pixels_per_meter,
+            viewport_width_px=width, viewport_height_px=height,
+            track_margin_m=0,
+        )
+        # Release the old bitmap before allocating the new render buffers.
+        self.full_image = None
+        self.geometry = geometry
+        self._build_track_points()
+        logger.info("follow_map_refresh center=(%.6f,%.6f) size=%dx%d",
+                    lon, lat, width, height)
+        self._prepare_static_map()
 
     def prepare_video(self, shot_time: pd.Timestamp, duration: float) -> None:
         self.shot_time = shot_time
@@ -385,10 +425,6 @@ class MapStaticFrameMaker(FrameMaker):
     def make_frame(self, seconds: float) -> np.ndarray:
         if not self.window_has_position:
             return self._no_data_frame()
-        if self.full_image is None:
-            self._prepare_static_map()
-        assert self.full_image is not None
-        assert self.geometry is not None
         assert self.data is not None
 
         frame_time = self.frame_time(seconds)
@@ -403,6 +439,15 @@ class MapStaticFrameMaker(FrameMaker):
 
         if pd.isna(position["position_long"]) or pd.isna(position["position_lat"]):
             return self._no_data_frame()
+
+        if self.viewport_mode == "follow":
+            self._ensure_follow_map(
+                float(position["position_long"]), float(position["position_lat"]),
+            )
+        elif self.full_image is None:
+            self._prepare_static_map()
+        assert self.full_image is not None
+        assert self.geometry is not None
 
         image = self.full_image
         if self.show_track:

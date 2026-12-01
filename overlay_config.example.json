@@ -1,10 +1,19 @@
 {
+    "standalone_video": {
+        "enabled": false,
+        "fps": 30,
+        "filename": "fit_replay.mp4",
+        "start_time": null,
+        "end_time": null,
+        "playback_speed": 1
+    },
     "input": {
         "mp4_dir": "videos",
         "fit_path": "activity.fit",
         "output_dir": "generated_videos"
     },
     "processing": {
+        "overlay_backend": "fifo",
         "default_refresh_rate_hz": 14.985,
         "fit_time_offset_seconds": 0.0,
         "fit_time_offsets": [],

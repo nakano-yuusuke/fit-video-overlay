@@ -132,7 +132,9 @@ class FrameMaker(ABC):
         side: str,
     ) -> int:
         if isinstance(index, pd.DatetimeIndex):
-            return int(np.searchsorted(index.asi8, timestamp.value, side=side))
+            # DatetimeIndex may store microseconds rather than nanoseconds.
+            # Let pandas align units instead of comparing asi8 to Timestamp.value.
+            return int(index.searchsorted(timestamp, side=side))
         try:
             return int(index.searchsorted(timestamp, side=side))
         except ValueError:
