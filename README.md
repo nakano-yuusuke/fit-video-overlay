@@ -169,11 +169,29 @@ JSON. Route-margin and next-PC overlays can be disabled for post-DNF walking.
 背景色・解像度・出力フォルダー・各オーバーレイは既存の設定を使います。
 このモードでは音声・コンタクトシート・元動画からの静止画書き出しは生成しません。
 
+航空写真で現在地に追従する全画面背景の設定例です。`overlays` の先頭に置くと、
+この地図の上にグラフや小窓地図を重ねられます。
+
+```json
+{
+    "id": "map_background",
+    "type": "map",
+    "x": 0, "y": 0,
+    "width": 3840, "height": 2160,
+    "viewport_mode": "follow",
+    "display_size_m": 3000,
+    "tile_source": "gsi_photo",
+    "tile_zoom": 17,
+    "background": {"alpha": 1.0},
+    "show_track": true
+}
+```
+
 ## Configuration Notes
 
 - `overlay_config.json` is intentionally ignored by Git because it usually contains local paths.
 - Use `overlay_config.example.json` as the public template.
-- `cache/tiles` stores OSM raster tiles.
+- `cache/tiles` stores OSM and GSI raster tiles.
 - `cache/osm_features` stores Overpass responses and local OSM-derived indexes such as traffic-signal positions and place-name boundaries.
 - `.fit`, `.gpx`, video files, and still images are ignored by default because they are often large or private.
 
@@ -422,11 +440,12 @@ Shared text style keys:
 | `show_track` | Draw the traveled FIT track up to the current time. |
 | `route_color`, `track_color` | RGB line colors. |
 | `route_thickness`, `track_thickness` | Route and track line thickness. |
-| `cache_dir` | OSM tile cache directory. |
+| `cache_dir` | Raster tile cache directory. |
 | `icon`, `icon_size`, `directional_icons` | Current-position icon settings. |
 | `use_icon` | Use icon marker when true; circle marker when false. |
 | `circle_radius` | Circle marker radius. |
-| `tile_zoom` | OSM tile zoom level. |
+| `tile_source` | `osm` (default) or `gsi_photo` for GSI seamless aerial imagery. |
+| `tile_zoom` | Tile zoom level. GSI imagery supports 14–18. |
 | `direction_window_radius` | Number of surrounding FIT points used for direction smoothing. |
 | `direction_change_confirmations` | Consecutive direction detections required before switching icon direction. |
 | `direction_min_distance_m` | Minimum movement distance used for direction calculation. |
@@ -791,7 +810,7 @@ python fit2mp4.py /path/to/media_dir /path/to/activity.fit /path/to/output_dir
 
 - `overlay_config.json` はローカルパスを含みやすいためGit管理から除外しています。
 - 公開用テンプレートとして `overlay_config.example.json` を使ってください。
-- `cache/tiles` にはOSM地図タイルが保存されます。
+- `cache/tiles` にはOSMと国土地理院の地図タイルが保存されます。
 - `cache/osm_features` にはOverpassから取得した信号位置や、ローカルOSM由来の地名境界インデックスなどが保存されます。
 - `.fit`, `.gpx`, 動画・静止画ファイルは大きい/個人情報を含みやすいため、デフォルトで除外しています。
 
@@ -1036,11 +1055,12 @@ overlay共通設定:
 | `show_track` | 現在時刻までのFIT軌跡を描画するか。 |
 | `route_color`, `track_color` | RGB線色。 |
 | `route_thickness`, `track_thickness` | ルート線・軌跡線の太さ。 |
-| `cache_dir` | OSMタイルキャッシュディレクトリ。 |
+| `cache_dir` | 地図タイルのキャッシュディレクトリ。 |
 | `icon`, `icon_size`, `directional_icons` | 現在地アイコン設定。 |
 | `use_icon` | trueならアイコン、falseなら円マーカーを使います。 |
 | `circle_radius` | 円マーカー半径。 |
-| `tile_zoom` | OSMタイルzoom level。 |
+| `tile_source` | `osm`（既定）または `gsi_photo`（国土地理院の全国最新写真）。standalone の全画面地図にも、小窓にも個別に指定できます。 |
+| `tile_zoom` | タイルのズームレベル。航空写真は14〜18。 |
 | `direction_window_radius` | 方向計算に使う前後FIT点数。 |
 | `direction_change_confirmations` | アイコン方向変更に必要な連続検出回数。 |
 | `direction_min_distance_m` | 方向計算に使う最小移動距離。 |

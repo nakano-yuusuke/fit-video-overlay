@@ -361,6 +361,7 @@ class OverlayFactory:
             use_icon=config.use_icon,
             circle_radius=config.circle_radius,
             tile_zoom=config.tile_zoom,
+            tile_source=config.tile_source,
             interpolation=config.interpolation,
             max_interpolation_gap_seconds=config.max_interpolation_gap_seconds,
             direction_window_radius=config.direction_window_radius,

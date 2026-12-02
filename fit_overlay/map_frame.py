@@ -51,6 +51,7 @@ class MapStaticFrameMaker(FrameMaker):
         use_icon: bool = True,
         circle_radius: int = 12,
         tile_zoom: int = 18,
+        tile_source: str = "osm",
         interpolation: str = "linear",
         max_interpolation_gap_seconds: float = 2.0,
         direction_window_radius: int = 3,
@@ -85,7 +86,8 @@ class MapStaticFrameMaker(FrameMaker):
         self.track_color = track_color
         self.route_thickness = route_thickness
         self.track_thickness = track_thickness
-        self.renderer = StaticMapRenderer(cache_dir, zoom=tile_zoom)
+        self.tile_source = tile_source
+        self.renderer = StaticMapRenderer(cache_dir, zoom=tile_zoom, tile_source=tile_source)
         self.icons = self._load_icons(
             icon_path,
             icon_size=icon_size,
@@ -696,6 +698,15 @@ class MapStaticFrameMaker(FrameMaker):
 
     def _overlay_attribution(self, background: np.ndarray) -> None:
         lines = ["(c) OpenStreetMap contributors", "openstreetmap.org/copyright"]
+        if self.tile_source == "gsi_photo":
+            lines = ["Geospatial Information", "Authority of Japan", "Seamless aerial imagery"]
+            # GSI specifies an additional GRUS credit around Okinotorishima.
+            west, east, south, north = self.geometry.bbox
+            if (
+                west <= 136.14028 and east >= 136.06611
+                and south <= 20.45862 and north >= 20.40777
+            ):
+                lines.append("GRUS imagery (c) Axelspace")
         y = background.shape[0] - 15
         for text in reversed(lines):
             cv2.putText(
