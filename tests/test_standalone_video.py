@@ -30,6 +30,25 @@ def test_config_without_media(tmp_path):
         load_processor_config(path)
 
 
+@pytest.mark.parametrize('source,zoom,valid', [
+    ('gsi_photo', 14, True), ('gsi_photo', 18, True),
+    ('gsi_photo', 13, False), ('gsi_photo', 19, False),
+    ('osm', 9, True), ('unknown', 18, False),
+])
+def test_map_tile_config(tmp_path, source, zoom, valid):
+    path = tmp_path / 'config.json'
+    overlay = dict(id='map', type='map', x=0, y=0, width=320, height=180,
+                   tile_source=source, tile_zoom=zoom)
+    path.write_text(json.dumps({'input': {'fit_path': 'a.fit', 'output_dir': 'out'},
+                                'standalone_video': {'enabled': True}, 'overlays': [overlay]}))
+    if valid:
+        config = load_processor_config(path).overlays[0]
+        assert (config.tile_source, config.tile_zoom) == (source, zoom)
+    else:
+        with pytest.raises(ValueError, match='tile_(zoom|source)'):
+            load_processor_config(path)
+
+
 @pytest.mark.parametrize('field,value', [('fps', 0), ('fps', float('nan')),
     ('fps', float('inf')), ('fps', True), ('playback_speed', -2),
     ('filename', '../out.mp4'), ('filename', 'out.mov'),

@@ -192,6 +192,7 @@ class MapOverlayConfig(OverlayConfig):
     directional_icons: DirectionalIconsConfig | None = None
     use_icon: bool = False
     circle_radius: int = 12
+    tile_source: str = "osm"
     tile_zoom: int = 18
     interpolation: str = "linear"
     max_interpolation_gap_seconds: float = 2.0
@@ -1463,6 +1464,7 @@ def _parse_overlay(
                 "directional_icons",
                 "use_icon",
                 "circle_radius",
+                "tile_source",
                 "tile_zoom",
                 "interpolation",
                 "max_interpolation_gap_seconds",
@@ -1499,6 +1501,12 @@ def _parse_overlay(
             )
         background = _parse_overlay_background(raw, base_dir, styles.background)
         common["background_alpha"] = background.alpha
+        tile_source = raw.get("tile_source", "osm")
+        if tile_source not in ("osm", "gsi_photo"):
+            raise ValueError(f"overlays.{common['id']}.tile_source は osm または gsi_photo を指定してください。")
+        tile_zoom = int(raw.get("tile_zoom", 18))
+        if tile_source == "gsi_photo" and not 14 <= tile_zoom <= 18:
+            raise ValueError(f"overlays.{common['id']}.tile_zoom は gsi_photo では14〜18を指定してください。")
         return MapOverlayConfig(
             **common,
             viewport_mode=viewport_mode,
@@ -1536,7 +1544,8 @@ def _parse_overlay(
             ),
             use_icon=bool(raw.get("use_icon", False)),
             circle_radius=int(raw.get("circle_radius", 12)),
-            tile_zoom=int(raw.get("tile_zoom", 18)),
+            tile_source=tile_source,
+            tile_zoom=tile_zoom,
             interpolation=_interpolation(raw.get("interpolation", "linear")),
             max_interpolation_gap_seconds=_positive_float(
                 raw.get("max_interpolation_gap_seconds", 2.0),

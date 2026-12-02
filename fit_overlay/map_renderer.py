@@ -42,6 +42,7 @@ class CachedOsmTiles(cimgt.OSM):
 
     # Cartopyのデフォルトは1地図あたり多数の並列リクエストを送る。
     # 動画も並列処理されるため、OSM側の一時的な拒否を避けるよう抑制する。
+    source_name = "OSM"
     _MAX_THREADS = 2
     _DOWNLOAD_ATTEMPTS = 4
     _RETRY_DELAYS_SECONDS = (1.0, 2.0, 4.0)
@@ -57,15 +58,15 @@ class CachedOsmTiles(cimgt.OSM):
         cache_path = self.cache_dir / cache_name
 
         if cache_path.exists():
-            logger.debug("osm_tile_cache_hit tile=%s path=%s", tile, cache_path)
+            logger.debug("map_tile_cache_hit tile=%s path=%s", tile, cache_path)
             image = Image.open(cache_path)
         else:
-            logger.debug("osm_tile_cache_miss tile=%s url=%s", tile, url)
+            logger.debug("map_tile_cache_miss tile=%s url=%s", tile, url)
             request = Request(url, headers={"User-Agent": "fit2mp4"})
             start = perf_counter()
             image = self._download_image(request, tile=tile, url=url)
             logger.debug(
-                "osm_tile_downloaded tile=%s elapsed=%.2fs",
+                "map_tile_downloaded tile=%s elapsed=%.2fs",
                 tile,
                 perf_counter() - start,
             )
@@ -87,13 +88,13 @@ class CachedOsmTiles(cimgt.OSM):
             except OSError as error:
                 if attempt >= self._DOWNLOAD_ATTEMPTS:
                     raise RuntimeError(
-                        "OSMタイルを"
+                        f"{self.source_name}タイルを"
                         f"{self._DOWNLOAD_ATTEMPTS}回取得できませんでした: "
                         f"tile={tile} url={url}"
                     ) from error
                 delay = self._RETRY_DELAYS_SECONDS[attempt - 1]
                 logger.warning(
-                    "osm_tile_download_retry tile=%s url=%s "
+                    "map_tile_download_retry tile=%s url=%s "
                     "attempt=%d/%d delay=%.1fs error=%s",
                     tile,
                     url,
@@ -105,6 +106,16 @@ class CachedOsmTiles(cimgt.OSM):
                 sleep(delay)
 
 
+class CachedGsiPhotoTiles(CachedOsmTiles):
+    """国土地理院の全国最新写真（シームレス）をXYZ座標で取得する。"""
+
+    source_name = "GSI"
+
+    def _image_url(self, tile):
+        x, y, zoom = tile
+        return f"https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/{zoom}/{x}/{y}.jpg"
+
+
 class StaticMapRenderer:
     """計算済みの地図範囲を、1枚のRGB画像として描画する。"""
 
@@ -114,9 +125,11 @@ class StaticMapRenderer:
         *,
         dpi: int = 300,
         zoom: int = 18,
+        tile_source: str = "osm",
         max_image_pixels: int = 50_000_000,
     ) -> None:
-        self.tiles = CachedOsmTiles(cache_dir)
+        tile_class = {"osm": CachedOsmTiles, "gsi_photo": CachedGsiPhotoTiles}[tile_source]
+        self.tiles = tile_class(cache_dir)
         self.dpi = dpi
         self.zoom = zoom
         self.max_image_pixels = max_image_pixels

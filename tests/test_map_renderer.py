@@ -1,16 +1,36 @@
 from __future__ import annotations
 
+import io
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 from urllib.error import URLError
 
+from PIL import Image
+
 from fit_overlay.map_geometry import MapGeometry
 from fit_overlay.map_renderer import CachedOsmTiles, StaticMapRenderer
 
 
 class CachedOsmTilesTest(unittest.TestCase):
+    def test_photo_tile_uses_xyz_jpeg_and_reuses_cache(self) -> None:
+        tile = (14552, 6451, 14)
+        with tempfile.TemporaryDirectory() as directory:
+            tiles = StaticMapRenderer(Path(directory), tile_source="gsi_photo").tiles
+            response = io.BytesIO()
+            Image.new("RGB", (256, 256), "red").save(response, format="JPEG")
+            response.seek(0)
+            with patch("fit_overlay.map_renderer.urlopen", return_value=response) as download:
+                first, extent, origin = tiles.get_image(tile)
+                cached, _, _ = tiles.get_image(tile)
+            download.assert_called_once()
+            self.assertEqual(download.call_args.args[0].full_url,
+                             "https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/14/14552/6451.jpg")
+            self.assertEqual(first.tobytes(), cached.tobytes())
+            self.assertEqual(extent, CachedOsmTiles(Path(directory)).tileextent(tile))
+            self.assertEqual(origin, "lower")
+
     def test_download_failure_retries_then_raises(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             tiles = CachedOsmTiles(Path(directory))
