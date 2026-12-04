@@ -8,6 +8,7 @@ import os
 import queue
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 import traceback
@@ -157,8 +158,13 @@ class OverlayVideoProcessor:
 
     def __init__(self, config: ProcessorConfig) -> None:
         self.config = config
+        self._cancel_event = None
         self.overlay_factory = OverlayFactory()
         self._media_time_offset_rules: tuple[_MediaTimeOffsetRule, ...] | None = None
+
+    def _check_cancelled(self) -> None:
+        if self._cancel_event is not None and self._cancel_event.is_set():
+            raise RuntimeError("動画処理が中断されました。")
 
     def run(self) -> None:
         with _timed_step("overlay_media_processor.run"):
@@ -1025,9 +1031,18 @@ class OverlayVideoProcessor:
                 "multiple ffmpeg encoders and map renderers may compete for CPU/GPU/I/O",
                 self.config.max_parallel_videos,
             )
-            self._process_videos_parallel(
-                video_paths, overlays, self.config.max_parallel_videos
-            )
+            method = self.config.process_start_method
+            if method == "auto":
+                method = "fork" if sys.platform.startswith("linux") and "fork" in multiprocessing.get_all_start_methods() else "spawn"
+            if method not in multiprocessing.get_all_start_methods():
+                raise ValueError(f"この環境では{method}方式を使用できません。")
+            if method == "spawn":
+                from .spawn_workers import run_spawn
+                run_spawn(self, prepared, overlays, video_paths, self.config.max_parallel_videos)
+            else:
+                self._process_videos_parallel(
+                    video_paths, overlays, self.config.max_parallel_videos
+                )
 
         self._write_video_still_exports(video_paths, overlays)
 
@@ -1825,6 +1840,7 @@ class OverlayVideoProcessor:
         inputs = []
         for index, spec in enumerate(overlays):
             maker = spec.frame_maker
+            self._check_cancelled()
             first = maker.make_frame(0.0)
             if maker.has_alpha:
                 first = self._rgba_frame(first)
@@ -1852,6 +1868,7 @@ class OverlayVideoProcessor:
                     try:
                         try:
                             for frame_index in range(count):
+                                self._check_cancelled()
                                 frame = first if frame_index == 0 else maker.make_frame(frame_index / maker.fps)
                                 if maker.has_alpha:
                                     frame = self._rgba_frame(frame)
@@ -2072,18 +2089,31 @@ class OverlayVideoProcessor:
                 **output_options,
             )
         try:
-            ffmpeg.run(
-                output,
-                cmd=str(self.config.ffmpeg_binary),
-                overwrite_output=True,
-                capture_stderr=True,
-            )
+            if self._cancel_event is None:
+                ffmpeg.run(output, cmd=str(self.config.ffmpeg_binary),
+                           overwrite_output=True, capture_stderr=True)
+            else:
+                command = ffmpeg.compile(output, cmd=str(self.config.ffmpeg_binary), overwrite_output=True)
+                with tempfile.TemporaryFile() as stderr:
+                    process = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=stderr)
+                    try:
+                        while process.poll() is None:
+                            self._check_cancelled()
+                            sleep(0.1)
+                        if process.returncode:
+                            stderr.seek(0)
+                            raise ffmpeg.Error('ffmpeg', None, stderr.read())
+                    finally:
+                        if process.poll() is None:
+                            process.kill()
+                        process.wait()
             temp_output_path.replace(output_path)
         except ffmpeg.Error as exc:
             stderr = exc.stderr.decode("utf-8", errors="replace") if exc.stderr else ""
             logger.error("ffmpeg failed path=%s stderr:\n%s", video_path, stderr)
-            temp_output_path.unlink(missing_ok=True)
             raise
+        finally:
+            temp_output_path.unlink(missing_ok=True)
 
     def _composited_output_options(self) -> dict[str, object]:
         output_options: dict[str, object] = {
