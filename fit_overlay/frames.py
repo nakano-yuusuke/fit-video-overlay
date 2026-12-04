@@ -801,8 +801,8 @@ class MatplotlibStripGraphFrameMaker(GraphFrameMaker):
         """動画間で共通な長尺グラフをfork前に生成して共有する。"""
         if self.data is None or self.data.empty:
             return
-        if self.viewport_mode == "overview" and self.window_seconds is not None:
-            self._prepare_strip(self.window_seconds)
+        if self.viewport_mode == "overview":
+            self._prepare_strip(self.window_seconds or 1.0)
 
     def make_frame(self, seconds: float) -> np.ndarray:
         frame_time = self.frame_time(seconds)

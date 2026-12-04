@@ -516,6 +516,7 @@ class ProcessorConfig:
     ffprobe_binary: Path = Path("/usr/bin/ffprobe")
     max_parallel_videos: int = 1
     overlay_backend: str = "fifo"
+    process_start_method: str = "auto"
 
 
 def load_processor_config(path: Path) -> ProcessorConfig:
@@ -604,6 +605,9 @@ def load_processor_config(path: Path) -> ProcessorConfig:
             "processing.max_fit_duration_minutes",
         )
 
+    process_start_method = processing.get("process_start_method", "auto")
+    if process_start_method not in ("auto", "fork", "spawn"):
+        raise ValueError("processing.process_start_methodはauto、fork、spawnを指定してください。")
     overlay_backend = processing.get("overlay_backend", "fifo")
     if overlay_backend not in ("fifo", "temp_files"):
         raise ValueError("processing.overlay_backendはfifoまたはtemp_filesを指定してください。")
@@ -687,6 +691,7 @@ def load_processor_config(path: Path) -> ProcessorConfig:
         ),
         max_parallel_videos=int(processing.get("max_parallel_videos", 1)),
         overlay_backend=overlay_backend,
+        process_start_method=process_start_method,
     )
 
 

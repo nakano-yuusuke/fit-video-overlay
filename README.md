@@ -16,20 +16,45 @@ Render FIT activity data, GPX routes, OpenStreetMap maps, graphs, and OSM-derive
 - Pillow-based text rendering with optional TrueType fonts.
 - Chronological contact sheets and JSON metadata spanning videos and still images.
 
-## Requirements
+## Requirements and reproducible environment
 
-- Linux or WSL2 runtime. The video pipeline uses POSIX FIFOs and `fork`-based multiprocessing for overlay generation and copy-on-write memory sharing. Native Windows is not supported for parallel processing.
-- Python 3.11+
-- FFmpeg and FFprobe
-- Python packages listed in `requirements.txt`
-
-Install Python dependencies:
+The uv environment is based on the working Conda Python **3.14.0** environment.
+`.python-version` selects 3.14.0, `pyproject.toml` supports Python 3.14.x and pins
+runtime dependencies, and `uv.lock` fixes the complete resolved dependency graph.
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/) first, then:
 
 ```bash
-pip install -r requirements.txt
+uv sync --locked
+uv run --locked python fit2mp4.py --config overlay_config.json
+uv run --locked python -m pytest -q
 ```
 
-Cartopy may require additional system libraries depending on your OS. If pip installation fails, install Cartopy via conda or your system package manager.
+uv creates a project `.venv`. To preserve an existing `.venv`, choose a different
+location before syncing (`UV_PROJECT_ENVIRONMENT=/path/to/new/environment` on
+Linux, or `$env:UV_PROJECT_ENVIRONMENT = "C:/path/to/new/environment"` in PowerShell).
+Development dependencies include pytest; `uv sync --locked --no-dev` installs
+only runtime dependencies. Do not copy virtual environments between operating systems.
+
+Most direct and transitive package versions match the baseline environment.
+The exception is OpenCV: Conda OpenCV 4.12.0 has been replaced with PyPI
+`opencv-python==4.13.0.92`. PyPI 4.12.0.88 requires NumPy below 2.3, conflicting
+with the working NumPy 2.3.4. Only one OpenCV distribution is installed.
+`tzdata` is explicit so timezone data is available on Windows.
+
+FFmpeg/FFprobe, fonts, GPU drivers and OS libraries are not managed by uv.
+Configure their paths for the target machine. Cartopy 0.25.0 has no CPython 3.14
+wheel in the locked release, so it builds from source and requires a suitable
+C++ build toolchain (including Windows C++ Build Tools on Windows). Windows
+installation and native execution have not yet been verified. Linux validation
+used a fresh uv virtual environment with the existing Conda Python interpreter.
+
+`requirements.txt` is a generated compatibility export, not the source of truth.
+After intentional dependency updates, regenerate it with:
+
+```bash
+uv lock
+uv export --locked --no-dev --no-hashes --no-emit-project --output-file requirements.txt
+```
 
 ## Usage
 
@@ -71,6 +96,34 @@ You can also run without JSON to use the built-in default layout:
 python fit2mp4.py /path/to/media_dir /path/to/activity.fit /path/to/output_dir
 ```
 
+## Spawn workers / spawn方式の並列処理
+
+`processing.process_start_method` accepts `auto` (default), `fork`, or `spawn`.
+With `max_parallel_videos` greater than one, `spawn` starts reusable workers.
+The parent prepares corrected FIT data, route features, POIs, overview maps and
+overview graphs. Workers build local renderers and process individual videos.
+Prepared overview images are stored in temporary `.npy` files and opened read-only
+with memory mapping. FIT and route data are copied once per worker. Temporary
+shared assets are removed after workers exit. Follow maps and follow graphs remain
+video-specific. Ordinary video failures are collected and reported after the jobs
+finish. Interrupts cancel queued jobs and request cooperative cancellation of active
+jobs; a long preprocessing/rendering operation may delay shutdown.
+
+```json
+"processing": {
+    "process_start_method": "spawn",
+    "overlay_backend": "temp_files",
+    "max_parallel_videos": 2
+}
+```
+
+省略時はLinuxでは従来の`fork`、その他のOSでは`spawn`を選択します。
+並列数1以下では従来どおり親で直列処理します。転送方式とは独立した設定なので、
+Windowsでは`overlay_backend: "temp_files"`を明示してください。
+FFmpeg/FFprobe、入力ファイル、フォントなどのパスも実行環境に合わせる必要があります。
+Linuxでspawn経路を検証していますが、Windows実機での動作と実行ファイル配布は未検証です。
+静止画・プレビュー・カメラ映像なしの生成は既存経路を使用します。
+
 ## Overlay transfer backend / オーバーレイの受け渡し方式
 
 `processing.overlay_backend` selects `fifo` (default, existing POSIX FIFO
@@ -100,8 +153,7 @@ working space. The FFmpeg build must include the `qtrle` encoder.
 必要です。この設定は元動画へのオーバーレイ生成にのみ適用され、静止画・プレビュー・
 カメラ映像なしの動画生成には影響しません。
 
-This removes the FIFO dependency for this path only. Parallel processing still
-uses `fork`; native Windows support is not yet verified. Use
+This removes the FIFO dependency for this path only. Parallel processing can use `spawn`; native Windows support is not yet verified. Use
 `max_parallel_videos: 1` when testing portability and configure the FFmpeg/FFprobe
 executable paths for the target environment. This option alone does not establish
 Windows support for the whole application.
@@ -754,18 +806,29 @@ FITの走行データ、GPX予定ルート、OpenStreetMap、グラフ、OSM由�
 
 ## 必要なもの
 
-- LinuxまたはWSL2実行環境。動画生成パイプラインはPOSIX FIFOと、`fork` ベースのマルチプロセスによるオーバーレイ生成・copy-on-writeメモリ共有を使います。Windowsネイティブ環境での並列処理は非対応です。
-- Python 3.11以上
-- FFmpeg / FFprobe
-- `requirements.txt` に記載されたPythonパッケージ
-
-Python依存関係のインストール:
+- uvとPython 3.14系（`.python-version`では現行環境と同じ3.14.0を指定）
+- FFmpeg / FFprobe、使用するフォント
+- Cartopyのソースビルド用C++開発環境
 
 ```bash
-pip install -r requirements.txt
+uv sync --locked
+uv run --locked python fit2mp4.py --config overlay_config.json
+uv run --locked python -m pytest -q
 ```
 
-CartopyはOSによって追加のシステムライブラリが必要です。pipで失敗する場合は、condaまたはOSのパッケージマネージャでCartopyを入れてください。
+`pyproject.toml`と`uv.lock`を基準に依存関係を復元します。
+既存の`.venv`を保持する場合は、同期前に`UV_PROJECT_ENVIRONMENT`で別の保存先を
+指定してください。今回の検証では既存環境を変更せず、一時領域へ環境を構築しています。
+
+現行Conda環境のPython・NumPyなどのバージョンを維持していますが、OpenCVのみ
+PyPI版の依存制約に合わせ4.13.0.92へ変更しています。Cartopy 0.25.0はPython 3.14用の
+ビルド済みwheelがないため、WindowsではC++ Build Tools等が必要です。
+Windows実機でのインストール・実行は未検証です。並列処理を試す際は
+`process_start_method: "spawn"`と`overlay_backend: "temp_files"`を指定し、
+FFmpeg・入力・フォントのパスもWindows用に変更してください。
+
+`requirements.txt`はuv.lockから生成する互換用ファイルです。更新方法と環境の差異は
+上の「Requirements and reproducible environment」を参照してください。
 
 ## 使い方
 
