@@ -20,6 +20,8 @@ from pathlib import Path
 from time import perf_counter, sleep
 
 import cv2
+
+from .image_io import read_image as read_image_file, write_image as write_image_file
 import ffmpeg
 import numpy as np
 import pandas as pd
@@ -258,7 +260,7 @@ class OverlayVideoProcessor:
             overlay.background_alpha,
         )
         if background_path is not None:
-            background = cv2.imread(str(background_path), cv2.IMREAD_UNCHANGED)
+            background = read_image_file(background_path, cv2.IMREAD_UNCHANGED)
             if background is not None:
                 background = cv2.resize(background, (overlay.width, overlay.height))
                 if background.ndim == 2:
@@ -1594,7 +1596,7 @@ class OverlayVideoProcessor:
 
     @staticmethod
     def _read_image(image_path: Path) -> np.ndarray:
-        image = cv2.imread(str(image_path), cv2.IMREAD_UNCHANGED)
+        image = read_image_file(image_path, cv2.IMREAD_UNCHANGED)
         if image is None:
             raise FileNotFoundError(f"静止画を読み込めません: {image_path}")
         if image.ndim == 2:
@@ -1685,7 +1687,7 @@ class OverlayVideoProcessor:
             encoded = cv2.cvtColor(image, cv2.COLOR_RGBA2BGRA)
         else:
             encoded = cv2.cvtColor(image, cv2.COLOR_RGB2BGR)
-        if not cv2.imwrite(str(temp_output_path), encoded):
+        if not write_image_file(temp_output_path, encoded):
             raise RuntimeError(f"静止画を書き込めません: {temp_output_path}")
         temp_output_path.replace(output_path)
 

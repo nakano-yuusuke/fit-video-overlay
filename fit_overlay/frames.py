@@ -8,6 +8,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import cv2
+
+from .image_io import read_image as read_image_file
 import matplotlib
 import numpy as np
 import pandas as pd
@@ -182,7 +184,7 @@ class TextFrameMaker(FrameMaker):
             )
         else:
             # 背景画像は全フレーム共通なので、毎回ディスクから読まず保持する。
-            background = cv2.imread(str(background_path))
+            background = read_image_file(background_path)
             if background is None:
                 raise FileNotFoundError(f"背景画像を読み込めません: {background_path}")
             if width is not None and height is not None:

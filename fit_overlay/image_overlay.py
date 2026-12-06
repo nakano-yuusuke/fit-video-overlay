@@ -5,6 +5,8 @@ from __future__ import annotations
 from pathlib import Path
 
 import cv2
+
+from .image_io import read_image as read_image_file
 import numpy as np
 
 
@@ -13,7 +15,7 @@ def load_rgba_icon(
     icon_size: tuple[int, int] | None = None,
 ) -> np.ndarray:
     """PNGなどの画像をRGBA配列として読み込む。"""
-    image = cv2.imread(str(path), cv2.IMREAD_UNCHANGED)
+    image = read_image_file(path, cv2.IMREAD_UNCHANGED)
     if image is None:
         raise FileNotFoundError(f"アイコン画像を読み込めません: {path}")
 
