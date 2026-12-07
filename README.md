@@ -441,7 +441,7 @@ Shared text style keys:
 
 | Key | Description |
 | --- | --- |
-| `engine` | `opencv` or `matplotlib_strip`. |
+| `engine` | Optional. Defaults to `matplotlib_strip`, the sole graph engine. Remove legacy `"engine": "opencv"` to migrate. |
 | `style_path` | Optional `.mplstyle` file for matplotlib graphs. |
 | `plot_type` | Currently `line`. |
 | `line_draw_style` | `auto`, `linear`, or `steps-post`. |
@@ -460,7 +460,7 @@ Shared text style keys:
 | `sample_interval_seconds` | Optional graph sampling interval. Useful for `previous` sampling. |
 | `background` | Optional graph background override. Omit it to inherit `styles.background`. |
 | `plot_background_color` | RGB plot-area background color. |
-| `grid_color`, `axis_color`, `line_color`, `text_color` | Colors for OpenCV graph rendering and fallback elements. |
+| `grid_color`, `axis_color`, `line_color`, `text_color` | Grid, axis, line and value text colors (grid and axis colors apply to the fallback grid). |
 | `line_thickness` | Graph line thickness. |
 | `padding` | Plot padding `[left, top, right, bottom]`. |
 | `strip_pixels_per_second` | Optional pixel density for `matplotlib_strip` follow mode. |
@@ -1067,7 +1067,7 @@ overlay共通設定:
 
 | キー | 説明 |
 | --- | --- |
-| `engine` | `opencv` または `matplotlib_strip`。 |
+| `engine` | 省略可。グラフは `matplotlib_strip` で描画します。旧設定の `"engine": "opencv"` は削除してください。 |
 | `style_path` | matplotlibグラフ用の `.mplstyle` ファイル。 |
 | `plot_type` | 現在は `line`。 |
 | `line_draw_style` | `auto`, `linear`, `steps-post`。 |
@@ -1086,7 +1086,7 @@ overlay共通設定:
 | `sample_interval_seconds` | グラフ用の再サンプリング間隔。 |
 | `background` | 任意のグラフ背景上書き設定。省略時は `styles.background` を継承します。 |
 | `plot_background_color` | プロット領域のRGB背景色。 |
-| `grid_color`, `axis_color`, `line_color`, `text_color` | OpenCV描画やfallback要素の色。 |
+| `grid_color`, `axis_color`, `line_color`, `text_color` | グリッド、軸、系列、値表示の色。グリッド色と軸色は簡易グリッドで使用します。 |
 | `line_thickness` | 線の太さ。 |
 | `padding` | プロット余白 `[left, top, right, bottom]`。 |
 | `strip_pixels_per_second` | `matplotlib_strip` のfollow表示用pixel密度。 |

@@ -366,8 +366,8 @@ class TextColumnFrameMaker(TextFrameMaker):
         return self.draw_text(str(value))
 
 
-class GraphFrameMaker(FrameMaker):
-    """指定したFIT列を時系列グラフとして表示するフレーム生成クラス。"""
+class MatplotlibStripGraphFrameMaker(FrameMaker):
+    """Matplotlibでグラフを事前描画し、各フレームで切り出す。"""
 
     def __init__(
         self,
@@ -427,6 +427,11 @@ class GraphFrameMaker(FrameMaker):
         poi_match_threshold_m: float = 300.0,
         poi_route_progress_column: str = "route_progress_m",
         points_of_interest: tuple[PointOfInterest, ...] = (),
+        style_path: Path | None = None,
+        strip_pixels_per_second: float | None = None,
+        matplotlib_dpi: int = 100,
+        graph_series: tuple[GraphSeries, ...] = (),
+        x_domain: tuple[float, float] | None = None,
     ) -> None:
         super().__init__(fps, data)
         self.column = column
@@ -495,76 +500,40 @@ class GraphFrameMaker(FrameMaker):
         )
         self._poi_timestamp_cache: dict[str, pd.Timestamp | None] = {}
 
+        self.style_path = style_path
+        self.strip_pixels_per_second = strip_pixels_per_second
+        self.matplotlib_dpi = matplotlib_dpi
+        self.graph_series = graph_series or (
+            GraphSeries(
+                source="fit",
+                column=self.column,
+                x_column=self.x_column,
+                multiplier=self.multiplier,
+                x_multiplier=self.x_multiplier,
+                line_color=self.line_color,
+                line_thickness=self.line_thickness,
+                line_draw_style=self.line_draw_style,
+                reveal="all" if self.show_future_series else "past",
+                data=self.data,
+            ),
+        )
+        self._explicit_x_domain = x_domain
+        self._plot_bounds = self._plot_bounds_from_padding()
+        self._strip: np.ndarray | None = None
+        self._full_strip: np.ndarray | None = None
+        self._past_strip: np.ndarray | None = None
+        self._strip_start_time: pd.Timestamp | None = None
+        self._strip_end_time: pd.Timestamp | None = None
+        self._pixels_per_second: float = 1.0
+        self._axes_layer: np.ndarray | None = None
+        self._y_range: tuple[float, float] = (0.0, 1.0)
+        self._strip_x_min: float = 0.0
+        self._strip_x_max: float = 1.0
+        self._strip_cache_key: tuple | None = None
+
     @property
     def has_alpha(self) -> bool:
         return self.background_alpha < 1.0
-
-    def make_frame(self, seconds: float) -> np.ndarray:
-        frame_time = self.frame_time(seconds)
-        frame = self._new_frame()
-        if not self.has_column or not self.has_x_column:
-            self._draw_value(frame, self._missing_data_text())
-            return frame
-        left, top, right, bottom = self.padding
-        plot_left = min(left, self.width - 2)
-        plot_top = min(top, self.height - 2)
-        plot_right = max(plot_left + 1, self.width - right - 1)
-        plot_bottom = max(plot_top + 1, self.height - bottom - 1)
-
-        self._draw_grid(frame, plot_left, plot_top, plot_right, plot_bottom)
-        series = self._series_until(frame_time)
-        if series.empty:
-            self._draw_value(frame, self.empty_text)
-            return frame
-
-        y_min, y_max = self._value_range(series)
-        if y_min == y_max:
-            y_min -= 1.0
-            y_max += 1.0
-        points = self._points(
-            series,
-            frame_time,
-            y_min,
-            y_max,
-            plot_left,
-            plot_top,
-            plot_right,
-            plot_bottom,
-        )
-        if len(points) >= 2:
-            cv2.polylines(
-                frame,
-                [np.array(points, dtype=np.int32)],
-                False,
-                self._opaque_color(self.line_color),
-                self.line_thickness,
-                cv2.LINE_AA,
-            )
-        elif len(points) == 1:
-            cv2.circle(
-                frame,
-                points[0],
-                self.line_thickness + 1,
-                self._opaque_color(self.line_color),
-                -1,
-            )
-
-        if self.show_value:
-            current_text = self._current_text(frame_time)
-            self._draw_value(frame, current_text)
-        return frame
-
-    def _series_until(self, frame_time: pd.Timestamp) -> pd.Series:
-        if not self.has_column:
-            return pd.Series(dtype=float)
-        start_time = (
-            self.data.index[0]
-            if self.window_seconds is None
-            else frame_time - pd.Timedelta(seconds=self.window_seconds)
-        )
-        series = self.data.loc[start_time:frame_time, self.column]
-        series = series.dropna() * self.multiplier
-        return series.astype(float)
 
     def _value_range(self, series: pd.Series) -> tuple[float, float]:
         y_min = float(series.min()) if self.y_min is None else self.y_min
@@ -575,93 +544,6 @@ class GraphFrameMaker(FrameMaker):
         if self.y_max is None:
             y_max += margin
         return y_min, y_max
-
-    def _points(
-        self,
-        series: pd.Series,
-        frame_time: pd.Timestamp,
-        y_min: float,
-        y_max: float,
-        plot_left: int,
-        plot_top: int,
-        plot_right: int,
-        plot_bottom: int,
-    ) -> list[tuple[int, int]]:
-        if self.window_seconds is None:
-            start_time = self.data.index[0]
-            total_seconds = max(
-                (frame_time - start_time).total_seconds(),
-                1.0,
-            )
-        else:
-            start_time = frame_time - pd.Timedelta(seconds=self.window_seconds)
-            total_seconds = self.window_seconds
-        plot_width = plot_right - plot_left
-        plot_height = plot_bottom - plot_top
-        value_span = y_max - y_min
-        x_values = self._point_x_values(series.index, frame_time)
-        x_min, x_max = self._point_x_range(x_values, frame_time)
-        x_span = max(x_max - x_min, 1e-9)
-        points: list[tuple[int, int]] = []
-        for (timestamp, value), x_value in zip(series.items(), x_values):
-            if self.x_column is None:
-                x_ratio = (timestamp - start_time).total_seconds() / total_seconds
-            else:
-                x_ratio = (x_value - x_min) / x_span
-            y_ratio = (float(value) - y_min) / value_span
-            x = int(round(plot_left + min(max(x_ratio, 0.0), 1.0) * plot_width))
-            y = int(round(plot_bottom - min(max(y_ratio, 0.0), 1.0) * plot_height))
-            points.append((x, y))
-        return points
-
-    def _point_x_values(
-        self,
-        index: pd.Index,
-        frame_time: pd.Timestamp,
-    ) -> list[float]:
-        if self.x_column is None:
-            return [0.0 for _ in index]
-        x_series = self._x_series()
-        if x_series.empty:
-            return [0.0 for _ in index]
-        aligned = x_series.reindex(index, method="nearest")
-        return [float(value) for value in aligned]
-
-    def _point_x_range(
-        self,
-        x_values: list[float],
-        frame_time: pd.Timestamp,
-    ) -> tuple[float, float]:
-        if self.x_column is None:
-            return 0.0, 1.0
-        if not x_values:
-            current_x = self._x_value_at(frame_time)
-            if current_x is None:
-                return 0.0, 1.0
-            return current_x - 0.5, current_x + 0.5
-        x_min = min(x_values)
-        x_max = max(x_values)
-        if x_min == x_max:
-            return x_min - 0.5, x_max + 0.5
-        return x_min, x_max
-
-    def _x_series(self) -> pd.Series:
-        if self.x_column is None or not self.has_x_column:
-            return pd.Series(dtype=float)
-        return (self.data[self.x_column].dropna() * self.x_multiplier).astype(float)
-
-    def _x_value_at(self, timestamp: pd.Timestamp) -> float | None:
-        if self.x_column is None or not self.has_x_column:
-            return None
-        values = self.values_at(
-            timestamp,
-            [self.x_column],
-            interpolation=self.interpolation,
-            max_interpolation_gap_seconds=self.max_interpolation_gap_seconds,
-        )
-        if values is None or pd.isna(values[self.x_column]):
-            return None
-        return float(values[self.x_column]) * self.x_multiplier
 
     def _current_text(self, frame_time: pd.Timestamp) -> str:
         if not self.has_column:
@@ -748,52 +630,6 @@ class GraphFrameMaker(FrameMaker):
         if self.has_alpha:
             return (*color, 255)
         return color
-
-
-class MatplotlibStripGraphFrameMaker(GraphFrameMaker):
-    """matplotlibで長尺グラフを事前生成し、各フレームで切り出す。"""
-
-    def __init__(
-        self,
-        *args,
-        style_path: Path | None = None,
-        strip_pixels_per_second: float | None = None,
-        matplotlib_dpi: int = 100,
-        graph_series: tuple[GraphSeries, ...] = (),
-        x_domain: tuple[float, float] | None = None,
-        **kwargs,
-    ) -> None:
-        super().__init__(*args, **kwargs)
-        self.style_path = style_path
-        self.strip_pixels_per_second = strip_pixels_per_second
-        self.matplotlib_dpi = matplotlib_dpi
-        self.graph_series = graph_series or (
-            GraphSeries(
-                source="fit",
-                column=self.column,
-                x_column=self.x_column,
-                multiplier=self.multiplier,
-                x_multiplier=self.x_multiplier,
-                line_color=self.line_color,
-                line_thickness=self.line_thickness,
-                line_draw_style=self.line_draw_style,
-                reveal="all" if self.show_future_series else "past",
-                data=self.data,
-            ),
-        )
-        self._explicit_x_domain = x_domain
-        self._plot_bounds = self._plot_bounds_from_padding()
-        self._strip: np.ndarray | None = None
-        self._full_strip: np.ndarray | None = None
-        self._past_strip: np.ndarray | None = None
-        self._strip_start_time: pd.Timestamp | None = None
-        self._strip_end_time: pd.Timestamp | None = None
-        self._pixels_per_second: float = 1.0
-        self._axes_layer: np.ndarray | None = None
-        self._y_range: tuple[float, float] = (0.0, 1.0)
-        self._strip_x_min: float = 0.0
-        self._strip_x_max: float = 1.0
-        self._strip_cache_key: tuple | None = None
 
     def prepare_video(self, shot_time: pd.Timestamp, duration: float) -> None:
         super().prepare_video(shot_time, duration)
