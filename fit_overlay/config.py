@@ -107,7 +107,7 @@ class GraphSeriesConfig:
 @dataclass(frozen=True)
 class GraphOverlayConfig(OverlayConfig):
     style_path: Path | None = None
-    engine: str = "opencv"
+    engine: str = "matplotlib_strip"
     plot_type: str = "line"
     line_draw_style: str = "auto"
     viewport_mode: str = "follow"
@@ -1238,10 +1238,10 @@ def _parse_overlay(
                 "poi_text",
             },
         )
-        engine = str(raw.get("engine", "opencv"))
-        if engine not in {"opencv", "matplotlib_strip"}:
+        engine = str(raw.get("engine", "matplotlib_strip"))
+        if engine != "matplotlib_strip":
             raise ValueError(
-                "graphのengineはopencvまたはmatplotlib_stripを指定してください。"
+                f"overlays.{common['id']}.engine={engine!r} は未対応です。engine を省略するか matplotlib_strip を指定してください。"
             )
         plot_type = str(raw.get("plot_type", "line"))
         if plot_type != "line":
@@ -1303,10 +1303,6 @@ def _parse_overlay(
             raw,
             overlay_id=common["id"],
         )
-        if series and engine != "matplotlib_strip":
-            raise ValueError(
-                f"overlays.{common['id']}.seriesはengine=matplotlib_stripでのみ使用できます。"
-            )
         if any(item.source == "gpx" for item in series) and gpx_path is None:
             raise ValueError(
                 f"overlays.{common['id']}のsource=gpxにはgpx_pathまたは"

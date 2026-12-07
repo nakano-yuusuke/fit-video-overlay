@@ -19,7 +19,6 @@ from .config import (
 from .frames import (
     FrameMaker,
     GraphSeries,
-    GraphFrameMaker,
     MatplotlibStripGraphFrameMaker,
     MetricFrameMaker,
     TextColumnFrameMaker,
@@ -159,21 +158,7 @@ class OverlayFactory:
             data,
             [config.column, *series_columns],
         )
-        graph_class = (
-            MatplotlibStripGraphFrameMaker
-            if config.engine == "matplotlib_strip"
-            else GraphFrameMaker
-        )
-        kwargs = {}
-        if config.engine == "matplotlib_strip":
-            kwargs = {
-                "style_path": config.style_path,
-                "strip_pixels_per_second": config.strip_pixels_per_second,
-                "matplotlib_dpi": config.matplotlib_dpi,
-                "graph_series": self._graph_series(config, resolved_data),
-                "x_domain": self._graph_x_domain(config),
-            }
-        return graph_class(
+        return MatplotlibStripGraphFrameMaker(
             config.refresh_rate_hz,
             resolved_data,
             config.column,
@@ -229,7 +214,11 @@ class OverlayFactory:
             poi_match_threshold_m=config.poi_match_threshold_m,
             poi_route_progress_column=self.route_progress_column,
             points_of_interest=self.points_of_interest,
-            **kwargs,
+            style_path=config.style_path,
+            strip_pixels_per_second=config.strip_pixels_per_second,
+            matplotlib_dpi=config.matplotlib_dpi,
+            graph_series=self._graph_series(config, resolved_data),
+            x_domain=self._graph_x_domain(config),
         )
 
     def _graph_series(

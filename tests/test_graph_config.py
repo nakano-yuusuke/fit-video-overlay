@@ -39,6 +39,13 @@ class GraphConfigTest(unittest.TestCase):
         self.assertIsInstance(overlay, GraphOverlayConfig)
         return overlay
 
+    def test_graph_engine_defaults_to_matplotlib_strip(self) -> None:
+        self.assertEqual(self._load_minimal_graph().engine, "matplotlib_strip")
+
+    def test_removed_graph_engine_reports_migration(self) -> None:
+        with self.assertRaisesRegex(ValueError, "opencv.*matplotlib_strip"):
+            self._load_minimal_graph(engine="opencv")
+
     def test_poi_position_defaults_to_top(self) -> None:
         overlay = self._load_minimal_graph()
 
