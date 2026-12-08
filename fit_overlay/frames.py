@@ -739,11 +739,18 @@ class MatplotlibStripGraphFrameMaker(FrameMaker):
         strip_duration = (
             self._strip_end_time - self._strip_start_time
         ).total_seconds()
+        visible_distances = None
         if self.x_column is not None:
             self._strip_x_min, self._strip_x_max = self._x_range_for_time_range(
                 self._strip_start_time,
                 self._strip_end_time,
             )
+            if self.viewport_mode == "follow" and any(item.source == "gpx" for item in self.graph_series):
+                visible_distances = self._follow_video_distances(video_start, video_end, plot_width)
+                if visible_distances is not None:
+                    # The GPX can continue past the last recorded FIT position.
+                    self._strip_x_min = min(self._strip_x_min, visible_distances[0])
+                    self._strip_x_max = max(self._strip_x_max, visible_distances[1])
             strip_span = max(self._strip_x_max - self._strip_x_min, 1.0)
             strip_width = max(
                 plot_width,
@@ -784,6 +791,7 @@ class MatplotlibStripGraphFrameMaker(FrameMaker):
             self.show_axes,
             self.axes_layer_order,
             self.show_x_axis_labels,
+            visible_distances,
             tuple(
                 (
                     item.source,
@@ -814,7 +822,10 @@ class MatplotlibStripGraphFrameMaker(FrameMaker):
             self._axes_layer = self._render_axes_layer(0.0, 1.0)
             self._strip_cache_key = cache_key
             return
-        y_min, y_max = self._value_range_for_series(rendered_series)
+        visible_x = None
+        if visible_distances is not None:
+            visible_x = tuple((x - self._strip_x_min) * self._pixels_per_second for x in visible_distances)
+        y_min, y_max = self._value_range_for_series(rendered_series, visible_x)
         if y_min == y_max:
             y_min -= 1.0
             y_max += 1.0
@@ -838,6 +849,26 @@ class MatplotlibStripGraphFrameMaker(FrameMaker):
             else self._render_axes_layer(y_min, y_max)
         )
         self._strip_cache_key = cache_key
+
+    def _follow_video_distances(
+        self, start: pd.Timestamp, end: pd.Timestamp, plot_width: int
+    ) -> tuple[float, float] | None:
+        # Include intermediate reversals and interpolate the two video boundaries.
+        if not self.has_x_column:
+            return None
+        progress = self.data.loc[start:end, self.x_column] * self.x_multiplier
+        positions = np.asarray(
+            [progress.min(), progress.max(), self._x_value_at(start), self._x_value_at(end)],
+            dtype=float,
+        )
+        positions = positions[np.isfinite(positions)]
+        if not positions.size:
+            return None
+        width = plot_width / self._pixels_per_second
+        return (
+            float(positions.min()) - width * self.follow_anchor_ratio,
+            float(positions.max()) + width * (1 - self.follow_anchor_ratio),
+        )
 
     def _follow_pixels_per_unit(
         self,
@@ -1036,12 +1067,43 @@ class MatplotlibStripGraphFrameMaker(FrameMaker):
     def _value_range_for_series(
         self,
         series_items: list[tuple[GraphSeries, np.ndarray, np.ndarray, np.ndarray | None]],
+        visible_x: tuple[float, float] | None = None,
     ) -> tuple[float, float]:
-        y_values = np.concatenate([item[2] for item in series_items])
+        values = []
+        for item, x, y, _ in series_items:
+            if visible_x is None:
+                values.append(y)
+                continue
+            left, right = visible_x
+            values.append(y[(x >= left) & (x <= right)])
+            # A sparse GPX segment can cross the entire viewport without a
+            # vertex inside it. Only its visible portion contributes extrema.
+            x0, x1 = x[:-1], x[1:]
+            y0, y1 = y[:-1], y[1:]
+            valid = np.isfinite(x0) & np.isfinite(x1) & np.isfinite(y0) & np.isfinite(y1)
+            for edge in visible_x:
+                crossing = valid & (np.minimum(x0, x1) < edge) & (np.maximum(x0, x1) > edge)
+                if self._matplotlib_drawstyle_for(item) == "steps-post":
+                    values.append(y0[crossing])
+                else:
+                    fraction = (edge - x0[crossing]) / (x1[crossing] - x0[crossing])
+                    values.append(y0[crossing] + fraction * (y1[crossing] - y0[crossing]))
+        y_values = np.concatenate(values)
         series = pd.Series(y_values[np.isfinite(y_values)], dtype=float)
         if series.empty:
-            return 0.0, 1.0
-        return self._value_range(series)
+            if self.y_min is not None and self.y_max is not None:
+                return self.y_min, self.y_max
+            if self.y_max is not None:
+                return self.y_max - 1., self.y_max
+            lower = self.y_min if self.y_min is not None else 0.
+            return lower, lower + 1.
+        limits = self._value_range(series)
+        if visible_x is not None and limits[0] >= limits[1]:
+            if self.y_min is not None:
+                return self.y_min, self.y_min + 1.
+            if self.y_max is not None:
+                return self.y_max - 1., self.y_max
+        return limits
 
     def _render_strip(
         self,

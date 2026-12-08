@@ -1459,3 +1459,5 @@ PYTHONPATH=. python examples/graph-styles/render.py
 ```
 
 [単一ファイルの設定](examples/graph-styles/standalone.json)、[テーマを使う設定](examples/graph-styles/gallery.json)、[イベント固有の上書き](examples/graph-styles/override.json)を比較できます。
+
+距離軸の `follow` グラフにGPX系列がある場合、Y軸の自動範囲は動画ごとに決まります。走行中のルート進捗と表示窓から、画面に入る全距離区間（後方・先読みを含む）の標高を使います。FIT系列を重ねると、その区間の両系列が収まります。この範囲と `fill.baseline: "y_min"` の基準は動画内で固定されます。`y_min`・`y_max` を指定した側は指定値を使い、`overview` では引き続き全体を表示します。
