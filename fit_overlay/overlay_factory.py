@@ -7,6 +7,8 @@ from pathlib import Path
 import pandas as pd
 
 from .config import (
+    GradeFeatureConfig,
+    GradeSeriesConfig,
     GraphOverlayConfig,
     GraphSeriesConfig,
     MapOverlayConfig,
@@ -24,11 +26,25 @@ from .frames import (
     TextColumnFrameMaker,
     TimeFrameMaker,
 )
+from .grade import calculate_grade_percent
 from .gpx_route import GpxRoute
 from .map_frame import MapStaticFrameMaker
 from .poi import PointOfInterest
 from .route_margin import format_margin_seconds
 from .route_feature_profile import RouteFeatureProfile
+
+
+def _paint_options(config):
+    return {
+        key: getattr(config, key)
+        for key in (
+            "fill",
+            "line_options",
+            "color_column",
+            "color_multiplier",
+            "color_interpolation",
+        )
+    }
 
 
 class OverlayFactory:
@@ -39,7 +55,9 @@ class OverlayFactory:
         points_of_interest: tuple[PointOfInterest, ...] = (),
         route_progress_column: str = "route_progress_m",
         route_features: RouteFeatureProfile | None = None,
+        route_grade: GradeSeriesConfig = GradeFeatureConfig().route,
     ) -> None:
+        self.route_grade = route_grade
         self.points_of_interest = points_of_interest
         self.route_progress_column = route_progress_column
         self.route_features = route_features or RouteFeatureProfile.empty(
@@ -154,6 +172,11 @@ class OverlayFactory:
         data: pd.DataFrame,
     ) -> FrameMaker:
         series_columns = [item.column for item in config.series]
+        series_columns.extend(
+            item.color_column for item in config.series if item.color_column
+        )
+        if config.color_column:
+            series_columns.append(config.color_column)
         resolved_data = self.route_features.attach_columns(
             data,
             [config.column, *series_columns],
@@ -214,6 +237,8 @@ class OverlayFactory:
             poi_match_threshold_m=config.poi_match_threshold_m,
             poi_route_progress_column=self.route_progress_column,
             points_of_interest=self.points_of_interest,
+            paint_options=_paint_options(config),
+            rc_params=config.rc_params,
             style_path=config.style_path,
             strip_pixels_per_second=config.strip_pixels_per_second,
             matplotlib_dpi=config.matplotlib_dpi,
@@ -232,6 +257,12 @@ class OverlayFactory:
             values = self.route_features.series(config.column)
             return (
                 GraphSeries(
+                    **_paint_options(config),
+                    color_values=(
+                        self.route_features.series(config.color_column).to_numpy()
+                        if config.fill.get("color_mode") == "column"
+                        else None
+                    ),
                     source="route_feature",
                     column=config.column,
                     x_column=config.x_column,
@@ -262,7 +293,32 @@ class OverlayFactory:
                 raise ValueError(
                     f"overlay {config.id} はGPX高度を参照していますが、GPXに<ele>がありません。"
                 )
+            color_values = None
+            if item.fill.get("color_mode") == "column":
+                grade = self.route_grade
+                columns = {
+                    grade.distance_column: route.cumulative_distance,
+                    grade.altitude_column: route.elevations,
+                    "route_progress_m": route.cumulative_distance,
+                    "route_altitude_m": route.elevations,
+                    "position_lat": route.latitudes,
+                    "position_long": route.longitudes,
+                }
+                if item.color_column in {grade.column, "route_grade_percent"}:
+                    color_values = calculate_grade_percent(
+                        pd.DataFrame(columns), grade
+                    ).to_numpy()
+                elif item.color_column in columns:
+                    color_values = columns[item.color_column]
+                elif self.route_features.has_column(item.color_column):
+                    distances = pd.Series(route.cumulative_distance)
+                    color_values = self.route_features.map_progress(
+                        distances, item.color_column
+                    ).to_numpy()
+                else:
+                    raise ValueError(f"Unknown GPX color_column: {item.color_column}")
             return GraphSeries(
+                **_paint_options(item),
                 source=item.source,
                 column=item.column,
                 x_column=item.x_column,
@@ -272,10 +328,12 @@ class OverlayFactory:
                 line_thickness=item.line_thickness,
                 line_draw_style=item.line_draw_style,
                 reveal=item.reveal,
+                color_values=color_values,
                 x_values=route.cumulative_distance,
                 y_values=route.elevations,
             )
         return GraphSeries(
+            **_paint_options(item),
             source=item.source,
             column=item.column,
             x_column=item.x_column,

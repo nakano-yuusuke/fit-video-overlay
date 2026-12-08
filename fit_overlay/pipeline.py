@@ -169,8 +169,18 @@ class OverlayVideoProcessor:
             raise RuntimeError("動画処理が中断されました。")
 
     def run(self) -> None:
-        with _timed_step("overlay_media_processor.run"):
-            self._run()
+        from .style_assets import snapshot_style_assets
+
+        with (
+            _timed_step("overlay_media_processor.run"),
+            tempfile.TemporaryDirectory() as directory,
+        ):
+            original = self.config
+            self.config = snapshot_style_assets(original, Path(directory))
+            try:
+                self._run()
+            finally:
+                self.config = original
 
     def write_layout_preview(self, output_path: Path | None = None) -> Path:
         """重いデータ読み込みを避け、overlayの配置確認用PNGを生成する。"""
@@ -544,6 +554,7 @@ class OverlayVideoProcessor:
             prepared.points_of_interest,
             route_progress_column=self.config.route_progress.progress_column,
             route_features=prepared.route_features,
+            route_grade=self.config.grade.route,
         )
         with _timed_step("create_overlay_specs"):
             overlays = self._create_overlay_specs(prepared.data)
@@ -980,6 +991,7 @@ class OverlayVideoProcessor:
             prepared.points_of_interest,
             route_progress_column=self.config.route_progress.progress_column,
             route_features=prepared.route_features,
+            route_grade=self.config.grade.route,
         )
         with _timed_step("create_overlay_specs"):
             overlays = self._create_overlay_specs(prepared.data)

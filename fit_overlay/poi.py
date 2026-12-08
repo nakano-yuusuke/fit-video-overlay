@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import pandas as pd
@@ -100,7 +100,22 @@ def load_points_of_interest(
             )
 
     fallback_route = route_for(fallback_route_path)
+    waypoint_indices = {point.id: i for i, point in enumerate(points)}
     for item in config.items:
+        if item.id in waypoint_indices:
+            i = waypoint_indices[item.id]
+            point = points[i]
+            points[i] = replace(
+                point,
+                icon_path=item.icon,
+                icon_size=item.icon_size,
+                emoji=item.emoji,
+                label=item.label or item.name or point.label,
+                name=item.name or point.name,
+            )
+            continue
+        if item.distance_m is None and item.lat is None:
+            raise ValueError(f"POI {item.id}: waypoint not found in the configured GPX sources")
         distance_m = item.distance_m
         lat = item.lat
         lon = item.lon

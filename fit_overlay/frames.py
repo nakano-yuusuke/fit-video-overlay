@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
+import tempfile
 
 import cv2
 
@@ -18,6 +19,7 @@ import matplotlib.pyplot as plt
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.ticker import FuncFormatter, MaxNLocator
 
+from .graph_paint import draw_series, slope_values, sample_observations
 from .poi import PointOfInterest
 from .poi_rendering import draw_poi_marker, load_poi_icons
 from .time_utils import DISPLAY_TIMEZONE, to_utc_timestamp
@@ -36,10 +38,16 @@ class GraphSeries:
     multiplier: float
     x_multiplier: float
     line_color: tuple[int, int, int]
-    line_thickness: int
+    line_thickness: float
     line_draw_style: str
     reveal: str
     data: pd.DataFrame | None = None
+    fill: dict = field(default_factory=dict)
+    line_options: dict = field(default_factory=dict)
+    color_column: str | None = None
+    color_multiplier: float = 1.0
+    color_interpolation: str = "linear"
+    color_values: np.ndarray | None = None
     x_values: np.ndarray | None = None
     y_values: np.ndarray | None = None
 
@@ -398,7 +406,7 @@ class MatplotlibStripGraphFrameMaker(FrameMaker):
         axis_color: tuple[int, int, int] = (180, 180, 180),
         line_color: tuple[int, int, int] = (80, 220, 255),
         text_color: tuple[int, int, int] = (255, 255, 255),
-        line_thickness: int = 3,
+        line_thickness: float = 3,
         padding: tuple[int, int, int, int] = (50, 20, 20, 40),
         show_axes: bool = False,
         axes_layer_order: str = "front",
@@ -427,6 +435,8 @@ class MatplotlibStripGraphFrameMaker(FrameMaker):
         poi_match_threshold_m: float = 300.0,
         poi_route_progress_column: str = "route_progress_m",
         points_of_interest: tuple[PointOfInterest, ...] = (),
+        paint_options: dict | None = None,
+        rc_params: dict | None = None,
         style_path: Path | None = None,
         strip_pixels_per_second: float | None = None,
         matplotlib_dpi: int = 100,
@@ -455,7 +465,7 @@ class MatplotlibStripGraphFrameMaker(FrameMaker):
         self.sample_interval_seconds = sample_interval_seconds
         self.background_color = background_color
         self.background_alpha = background_alpha
-        self.plot_background_color = plot_background_color or background_color
+        self.plot_background_color = plot_background_color
         self.grid_color = grid_color
         self.axis_color = axis_color
         self.line_color = line_color
@@ -500,11 +510,13 @@ class MatplotlibStripGraphFrameMaker(FrameMaker):
         )
         self._poi_timestamp_cache: dict[str, pd.Timestamp | None] = {}
 
+        self.rc_params = rc_params or {}
         self.style_path = style_path
         self.strip_pixels_per_second = strip_pixels_per_second
         self.matplotlib_dpi = matplotlib_dpi
         self.graph_series = graph_series or (
             GraphSeries(
+                **(paint_options or {}),
                 source="fit",
                 column=self.column,
                 x_column=self.x_column,
@@ -521,7 +533,6 @@ class MatplotlibStripGraphFrameMaker(FrameMaker):
         self._plot_bounds = self._plot_bounds_from_padding()
         self._strip: np.ndarray | None = None
         self._full_strip: np.ndarray | None = None
-        self._past_strip: np.ndarray | None = None
         self._strip_start_time: pd.Timestamp | None = None
         self._strip_end_time: pd.Timestamp | None = None
         self._pixels_per_second: float = 1.0
@@ -646,7 +657,11 @@ class MatplotlibStripGraphFrameMaker(FrameMaker):
         frame_time = self.frame_time(seconds)
         frame = self._new_frame()
         plot_left, plot_top, plot_right, plot_bottom = self._plot_bounds
-        if not self.show_axes:
+        if self.plot_background_color is not None:
+            frame[plot_top:plot_bottom, plot_left:plot_right, :3] = (
+                self.plot_background_color
+            )
+        if not self.show_axes and self.rc_params.get("axes.grid", True):
             self._draw_grid(frame, plot_left, plot_top, plot_right, plot_bottom)
         axes_layer = self._current_axes_layer(frame_time)
         if axes_layer is not None and self.axes_layer_order == "behind":
@@ -764,6 +779,7 @@ class MatplotlibStripGraphFrameMaker(FrameMaker):
             self.sample_interval_seconds,
             self.line_draw_style,
             self.style_path,
+            self.rc_params,
             self.matplotlib_dpi,
             self.show_axes,
             self.axes_layer_order,
@@ -782,6 +798,7 @@ class MatplotlibStripGraphFrameMaker(FrameMaker):
                     id(item.data),
                     None if item.x_values is None else len(item.x_values),
                     None if item.y_values is None else len(item.y_values),
+                    item.fill, item.line_options, item.color_column, item.color_multiplier, item.color_interpolation,
                 )
                 for item in self.graph_series
             ),
@@ -791,13 +808,8 @@ class MatplotlibStripGraphFrameMaker(FrameMaker):
             return
         rendered_series = self._strip_series_collection()
         if not rendered_series:
-            empty = np.full(
-                (plot_height, strip_width, 4),
-                (0, 0, 0, 0),
-                dtype=np.uint8,
-            )
+            empty = np.broadcast_to(np.zeros(4, dtype=np.uint8), (plot_height, strip_width, 4))
             self._full_strip = empty
-            self._past_strip = empty.copy()
             self._strip = empty
             self._axes_layer = self._render_axes_layer(0.0, 1.0)
             self._strip_cache_key = cache_key
@@ -810,24 +822,16 @@ class MatplotlibStripGraphFrameMaker(FrameMaker):
         full_series = [
             item for item in rendered_series if item[0].reveal == "all"
         ]
-        past_series = [
-            item for item in rendered_series if item[0].reveal == "past"
-        ]
         self._full_strip = self._render_strip(
-            full_series,
-            strip_width,
-            plot_height,
-            y_min,
-            y_max,
+            full_series, strip_width, plot_height, y_min, y_max
         )
-        self._past_strip = self._render_strip(
-            past_series,
-            strip_width,
-            plot_height,
-            y_min,
-            y_max,
+        self._strip = (
+            self._full_strip
+            if len(full_series) == len(rendered_series)
+            else self._render_strip(
+                rendered_series, strip_width, plot_height, y_min, y_max
+            )
         )
-        self._strip = self._merge_strips(self._full_strip, self._past_strip)
         self._axes_layer = (
             None
             if self._uses_dynamic_follow_x_axis()
@@ -873,8 +877,8 @@ class MatplotlibStripGraphFrameMaker(FrameMaker):
 
     def _strip_series_collection(
         self,
-    ) -> list[tuple[GraphSeries, np.ndarray, np.ndarray]]:
-        rendered: list[tuple[GraphSeries, np.ndarray, np.ndarray]] = []
+    ) -> list[tuple[GraphSeries, np.ndarray, np.ndarray, np.ndarray | None]]:
+        rendered: list[tuple[GraphSeries, np.ndarray, np.ndarray, np.ndarray | None]] = []
         for item in self.graph_series:
             if item.x_values is not None and item.y_values is not None:
                 x_values = item.x_values.astype(float) * item.x_multiplier
@@ -892,22 +896,68 @@ class MatplotlibStripGraphFrameMaker(FrameMaker):
                     dtype=float,
                 )
                 y_values = sampled.to_numpy(dtype=float)
-            valid = np.isfinite(x_values) & np.isfinite(y_values)
-            if not np.any(valid):
+            if not np.any(np.isfinite(x_values) & np.isfinite(y_values)):
                 continue
-            x_values = x_values[valid]
-            y_values = y_values[valid]
-            if self.x_column is not None or item.x_column is not None:
-                x_values = np.asarray(
-                    [self._x_value_to_strip_x(float(value)) for value in x_values],
-                    dtype=float,
+            mode = item.fill.get("color_mode")
+            colors = None
+            if item.x_values is None and item.x_column is None:
+                data_x = np.asarray(
+                    (sampled.index - self._strip_start_time).total_seconds()
                 )
-            elif item.x_values is not None:
-                x_values = np.asarray(
-                    [self._x_value_to_strip_x(float(value)) for value in x_values],
-                    dtype=float,
-                )
-            rendered.append((item, x_values, y_values))
+            else:
+                data_x = x_values
+            if mode == "slope":
+                window = item.fill.get("slope_window")
+                if item.x_values is not None:
+                    colors = slope_values(data_x, y_values, window)
+                else:
+                    source = item.data if item.data is not None else self.data
+                    source_x = (
+                        (source.index - source.index[0]).total_seconds().to_numpy()
+                        if item.x_column is None
+                        else source[item.x_column].to_numpy() * item.x_multiplier
+                    )
+                    source_y = source[item.column].to_numpy() * item.multiplier
+                    slopes = np.full(len(source), np.nan)
+                    breaks = (
+                        np.flatnonzero(
+                            (source.index[1:] - source.index[:-1]).total_seconds()
+                            > self.max_interpolation_gap_seconds
+                        )
+                        + 1
+                    )
+                    for indices in np.split(np.arange(len(source)), breaks):
+                        slopes[indices] = slope_values(
+                            source_x[indices], source_y[indices], window
+                        )
+                    colors = sample_observations(
+                        pd.Series(slopes, index=source.index),
+                        sampled.index,
+                        self.interpolation,
+                        self.max_interpolation_gap_seconds,
+                    )
+                colors *= item.fill.get("slope_multiplier", 1.0)
+            elif mode == "column":
+                if item.x_values is not None:
+                    if item.color_values is None:
+                        raise ValueError(f"Missing color_column: {item.color_column}")
+                    colors = item.color_values * item.color_multiplier
+                else:
+                    source = item.data if item.data is not None else self.data
+                    if item.color_column not in source:
+                        raise ValueError(f"Missing color_column: {item.color_column}")
+                    values = source[item.color_column].astype(float)
+                    colors = sample_observations(
+                        values,
+                        sampled.index,
+                        item.color_interpolation,
+                        self.max_interpolation_gap_seconds,
+                        skip_missing=item.color_interpolation == "previous",
+                    )
+                    colors = colors * item.color_multiplier
+            if item.x_values is not None or item.x_column is not None:
+                x_values = (x_values - self._strip_x_min) * self._pixels_per_second
+            rendered.append((item, x_values, y_values, colors))
         return rendered
 
     def _sample_series(
@@ -953,63 +1003,39 @@ class MatplotlibStripGraphFrameMaker(FrameMaker):
         )
         if timestamps.empty or timestamps[-1] < end_time:
             timestamps = timestamps.append(pd.DatetimeIndex([end_time]))
-        values: list[float] = []
-        valid_timestamps: list[pd.Timestamp] = []
-        for timestamp in timestamps:
-            row = self._values_at_data(
-                data,
-                timestamp,
-                [series.column],
-                interpolation=self.interpolation,
-                max_interpolation_gap_seconds=self.max_interpolation_gap_seconds,
-            )
-            if row is None or pd.isna(row[series.column]):
-                continue
-            values.append(float(row[series.column]) * series.multiplier)
-            valid_timestamps.append(timestamp)
-        return pd.Series(values, index=valid_timestamps, dtype=float)
-
-    def _values_at_data(
-        self,
-        data: pd.DataFrame,
-        frame_time: pd.Timestamp,
-        columns: list[str],
-        *,
-        interpolation: str,
-        max_interpolation_gap_seconds: float,
-    ) -> pd.Series | None:
-        if any(column not in data.columns for column in columns):
-            return None
-        previous_index = self._searchsorted_timestamp(
-            data.index,
-            frame_time,
-            side="right",
-        ) - 1
-        if previous_index < 0:
-            return None
-        previous_values = data.iloc[previous_index][columns]
+        observed = data.index
+        limit = pd.Timedelta(seconds=self.max_interpolation_gap_seconds)
+        gap_start = observed[:-1][(observed[1:] - observed[:-1]) > limit]
+        # Even a very coarse sampling interval must retain a break in the path.
+        breaks = gap_start + limit + pd.Timedelta(nanoseconds=1)
+        timestamps = timestamps.union(
+            observed[(observed >= start_time) & (observed <= end_time)]
+        )
+        timestamps = timestamps.union(
+            breaks[(breaks >= start_time) & (breaks <= end_time)]
+        )
         if (
-            interpolation != "linear"
-            or previous_index >= len(data) - 1
-            or data.index[previous_index] == frame_time
+            series.fill.get("color_mode") == "column"
+            and series.color_interpolation == "previous"
         ):
-            return previous_values
-        next_index = previous_index + 1
-        previous_time = data.index[previous_index]
-        next_time = data.index[next_index]
-        gap_seconds = (next_time - previous_time).total_seconds()
-        if gap_seconds <= 0 or gap_seconds > max_interpolation_gap_seconds:
-            return previous_values
-        next_values = data.iloc[next_index][columns]
-        if previous_values.isna().any() or next_values.isna().any():
-            return previous_values
-        elapsed_seconds = (frame_time - previous_time).total_seconds()
-        ratio = elapsed_seconds / gap_seconds
-        return previous_values + (next_values - previous_values) * ratio
+            if series.color_column not in data:
+                raise ValueError(f"Missing color_column: {series.color_column}")
+            valid_times = data[series.color_column].dropna().index
+            expires = valid_times + limit + pd.Timedelta(nanoseconds=1)
+            expires = expires[(expires >= start_time) & (expires <= end_time)]
+            timestamps = timestamps.union(expires)
+        timestamps = timestamps.unique()
+        values = sample_observations(
+            data[series.column],
+            timestamps,
+            self.interpolation,
+            self.max_interpolation_gap_seconds,
+        )
+        return pd.Series(values * series.multiplier, index=timestamps)
 
     def _value_range_for_series(
         self,
-        series_items: list[tuple[GraphSeries, np.ndarray, np.ndarray]],
+        series_items: list[tuple[GraphSeries, np.ndarray, np.ndarray, np.ndarray | None]],
     ) -> tuple[float, float]:
         y_values = np.concatenate([item[2] for item in series_items])
         series = pd.Series(y_values[np.isfinite(y_values)], dtype=float)
@@ -1019,27 +1045,44 @@ class MatplotlibStripGraphFrameMaker(FrameMaker):
 
     def _render_strip(
         self,
-        series_items: list[tuple[GraphSeries, np.ndarray, np.ndarray]],
+        series_items: list[tuple[GraphSeries, np.ndarray, np.ndarray, np.ndarray | None]],
         strip_width: int,
         plot_height: int,
         y_min: float,
         y_max: float,
     ) -> np.ndarray:
+        shape = (plot_height, strip_width, 4)
         if not series_items:
-            return np.full(
-                (plot_height, strip_width, 4),
-                (0, 0, 0, 0),
-                dtype=np.uint8,
+            return np.broadcast_to(np.zeros(4, dtype=np.uint8), shape)
+        # Limit Agg canvas size. Long follow-mode strips are read a viewport at
+        # a time, so keep the final image file-backed rather than on the heap.
+        tile_width = min(8192, max(1, (16 * 1024 * 1024) // (4 * plot_height)))
+        if strip_width <= tile_width:
+            return self._render_strip_tile(
+                series_items, strip_width, plot_height, y_min, y_max, 0, strip_width
             )
+        with tempfile.TemporaryFile() as storage:
+            output = np.memmap(storage, dtype=np.uint8, mode="w+", shape=shape)
+            for start in range(0, strip_width, tile_width):
+                end = min(start + tile_width, strip_width)
+                output[:, start:end] = self._render_strip_tile(
+                    series_items, strip_width, plot_height, y_min, y_max, start, end
+                )
+        return output
+
+    def _render_strip_tile(
+        self, series_items, strip_width, plot_height, y_min, y_max, start, end
+    ):
+        width = end - start
         style_context = (
             plt.style.context(str(self.style_path))
             if self.style_path is not None
-            else plt.style.context({})
+            else plt.style.context(self.rc_params)
         )
         with style_context:
             figure = plt.Figure(
                 figsize=(
-                    strip_width / self.matplotlib_dpi,
+                    width / self.matplotlib_dpi,
                     plot_height / self.matplotlib_dpi,
                 ),
                 dpi=self.matplotlib_dpi,
@@ -1048,25 +1091,41 @@ class MatplotlibStripGraphFrameMaker(FrameMaker):
             canvas = FigureCanvasAgg(figure)
             axes = figure.add_axes((0, 0, 1, 1))
             axes.set_axis_off()
-            axes.set_xlim(0, strip_width - 1)
+            pixel_size = (strip_width - 1) / strip_width
+            axes.set_xlim(start * pixel_size, end * pixel_size)
             axes.set_ylim(y_min, y_max)
             axes.patch.set_alpha(0.0)
             figure.patch.set_alpha(0.0)
-            for series, x_values, y_values in series_items:
-                axes.plot(
+            for index, (series, x_values, y_values, colors) in enumerate(series_items):
+                if width < strip_width:
+                    # Include both endpoints of crossing segments and leave
+                    # internal gaps intact even for non-monotonic distances.
+                    lo, hi = axes.get_xlim()
+                    crosses = (np.minimum(x_values[:-1], x_values[1:]) <= hi + 2) & (
+                        np.maximum(x_values[:-1], x_values[1:]) >= lo - 2
+                    )
+                    indices = np.flatnonzero(crosses)
+                    if not len(indices):
+                        continue
+                    span = slice(indices[0], indices[-1] + 2)
+                    x_values, y_values = x_values[span], y_values[span]
+                    colors = colors[span] if colors is not None else None
+                draw_series(
+                    axes,
+                    series,
                     x_values,
                     y_values,
-                    color=tuple(channel / 255.0 for channel in series.line_color),
-                    linewidth=series.line_thickness,
-                    drawstyle=self._matplotlib_drawstyle_for(series),
+                    colors,
+                    self._matplotlib_drawstyle_for(series),
+                    2 * index + 1,
                 )
             canvas.draw()
             rgba = np.asarray(canvas.buffer_rgba())
         rendered = rgba.copy()
-        if rendered.shape[0] != plot_height or rendered.shape[1] != strip_width:
+        if rendered.shape[0] != plot_height or rendered.shape[1] != width:
             rendered = cv2.resize(
                 rendered,
-                (strip_width, plot_height),
+                (width, plot_height),
                 interpolation=cv2.INTER_AREA,
             )
         return rendered
@@ -1096,10 +1155,7 @@ class MatplotlibStripGraphFrameMaker(FrameMaker):
     def _crop_strip(self, frame_time: pd.Timestamp) -> np.ndarray | None:
         if self._strip_start_time is None:
             return None
-        strip = self._merge_strips(
-            self._full_strip,
-            self._past_strip_until(frame_time),
-        )
+        strip = self._strip
         if strip is None:
             return None
         plot_left, _, plot_right, _ = self._plot_bounds
@@ -1117,34 +1173,18 @@ class MatplotlibStripGraphFrameMaker(FrameMaker):
             return output
         dest_left = source_left - left_x
         dest_right = dest_left + (source_right - source_left)
-        output[:, dest_left:dest_right] = strip[:, source_left:source_right]
+        output[:, dest_left:dest_right] = self._full_strip[:, source_left:source_right]
+        end = min(source_right, anchor_x + 1)
+        if end > source_left:
+            output[:, dest_left:dest_left + end-source_left] = strip[:, source_left:end]
         return output
 
     def _overview_strip_until(self, frame_time: pd.Timestamp) -> np.ndarray | None:
-        return self._merge_strips(
-            self._full_strip,
-            self._past_strip_until(frame_time),
-        )
-
-    def _past_strip_until(self, frame_time: pd.Timestamp) -> np.ndarray | None:
-        if self._past_strip is None:
+        if self._full_strip is None:
             return None
-        plot_width = self._past_strip.shape[1]
-        current_x = min(max(self._frame_x(frame_time), 0), plot_width - 1)
-        output = np.full_like(self._past_strip, (0, 0, 0, 0))
-        output[:, : current_x + 1] = self._past_strip[:, : current_x + 1]
-        return output
-
-    def _merge_strips(
-        self,
-        bottom: np.ndarray | None,
-        top: np.ndarray | None,
-    ) -> np.ndarray | None:
-        if bottom is None:
-            return None if top is None else top.copy()
-        output = bottom.copy()
-        if top is not None:
-            self._blend_rgba(output, top)
+        output = self._full_strip.copy()
+        end = max(0, self._frame_x(frame_time) + 1)
+        output[:, :end] = self._strip[:, :end]
         return output
 
     def _time_to_strip_x(self, timestamp: pd.Timestamp) -> int:
@@ -1239,7 +1279,7 @@ class MatplotlibStripGraphFrameMaker(FrameMaker):
         style_context = (
             plt.style.context(str(self.style_path))
             if self.style_path is not None
-            else plt.style.context({})
+            else plt.style.context(self.rc_params)
         )
         with style_context:
             figure = plt.Figure(
@@ -1263,7 +1303,7 @@ class MatplotlibStripGraphFrameMaker(FrameMaker):
             axes.patch.set_alpha(0.0)
             axes.set_xlim(self._axis_limits(frame_time))
             axes.set_ylim(y_min, y_max)
-            axes.grid(True)
+            axes.grid(self.rc_params.get("axes.grid", True))
             axes.tick_params(axis="x", labelbottom=self.show_x_axis_labels)
             axes.xaxis.set_major_locator(MaxNLocator(nbins=self.x_axis_nbins))
             axes.xaxis.set_major_formatter(
@@ -1417,14 +1457,20 @@ class MatplotlibStripGraphFrameMaker(FrameMaker):
     ) -> list[float]:
         data = series.data if series.data is not None else self.data
         if series.x_column is None:
-            return [self._time_to_strip_x(timestamp) for timestamp in index]
-        if data is None or data.empty or series.x_column not in data.columns:
-            return [0.0 for _ in index]
-        x_series = (data[series.x_column].dropna() * series.x_multiplier).astype(float)
-        if x_series.empty:
-            return [0.0 for _ in index]
-        aligned = x_series.reindex(index, method="nearest")
-        return [float(value) for value in aligned]
+            return (
+                index - self._strip_start_time
+            ).total_seconds().to_numpy() * self._pixels_per_second
+        if data is None or series.x_column not in data:
+            return np.full(len(index), np.nan)
+        return (
+            sample_observations(
+                data[series.x_column],
+                index,
+                self.interpolation,
+                self.max_interpolation_gap_seconds,
+            )
+            * series.x_multiplier
+        )
 
     def _frame_x(self, frame_time: pd.Timestamp) -> int:
         if self.x_column is None:

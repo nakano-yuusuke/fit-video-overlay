@@ -24,7 +24,7 @@ def export_assets(overlays, directory):
             if maker.viewport_mode == 'route_overview':
                 names += ['geometry', 'full_image', 'track_points', 'track_times', 'window_has_position']
         elif isinstance(maker, MatplotlibStripGraphFrameMaker) and maker.viewport_mode == 'overview':
-            names = ['_strip', '_full_strip', '_past_strip', '_axes_layer', '_strip_start_time',
+            names = ['_strip', '_full_strip', '_axes_layer', '_strip_start_time',
                      '_strip_end_time', '_pixels_per_second', '_y_range', '_strip_x_min',
                      '_strip_x_max', '_strip_cache_key', 'window_seconds']
         values = {}
@@ -50,7 +50,7 @@ def initialize_worker(config, prepared, routes, assets, time_rules, log_level, c
     _worker._cancel_event = cancel_event
     _worker._media_time_offset_rules = time_rules
     _worker.overlay_factory = OverlayFactory(prepared.points_of_interest,
-        route_progress_column=config.route_progress.progress_column, route_features=prepared.route_features)
+        route_progress_column=config.route_progress.progress_column, route_features=prepared.route_features, route_grade=config.grade.route)
     _worker.overlay_factory._route_cache = routes
     _overlays = _worker._create_overlay_specs(prepared.data)
     for spec, values in zip(_overlays, assets):
