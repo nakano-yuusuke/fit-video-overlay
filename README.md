@@ -442,7 +442,7 @@ Shared text style keys:
 | Key | Description |
 | --- | --- |
 | `engine` | Optional. Defaults to `matplotlib_strip`, the sole graph engine. Remove legacy `"engine": "opencv"` to migrate. |
-| `style_path` | Optional `.mplstyle` file for matplotlib graphs. |
+| `style_path` | Legacy per-graph `.mplstyle` reference. Use root-level `style_path` for a shared JSON theme. |
 | `plot_type` | Currently `line`. |
 | `line_draw_style` | `auto`, `linear`, or `steps-post`. |
 | `column` | Numeric DataFrame column to graph. |
@@ -1068,7 +1068,7 @@ overlay共通設定:
 | キー | 説明 |
 | --- | --- |
 | `engine` | 省略可。グラフは `matplotlib_strip` で描画します。旧設定の `"engine": "opencv"` は削除してください。 |
-| `style_path` | matplotlibグラフ用の `.mplstyle` ファイル。 |
+| `style_path` | 移行用のグラフ単位の `.mplstyle` 参照。共通JSONテーマはルートの `style_path` で指定します。 |
 | `plot_type` | 現在は `line`。 |
 | `line_draw_style` | `auto`, `linear`, `steps-post`。 |
 | `column` | グラフ化する数値DataFrame列。 |
@@ -1409,3 +1409,53 @@ python build_place_cache.py --config overlay_config.json
 python -m compileall -q fit_overlay fit2mp4.py build_place_cache.py
 python -m json.tool overlay_config.example.json >/dev/null
 ```
+
+## JSON テーマとグラフ描画
+
+動画設定のルートで `"style_path": "themes/default.json"` を指定すると、複数のイベントで外観を共有できます。桜色のテーマには `themes/sora.json` を使用します。外部ファイルを使わない場合は同じ内容を動画設定の `styles` に置きます。画像・フォントの相対パスは、その値を書いたファイルのディレクトリが基準です。動画生成開始時の設定と素材を全ワーカーで使い、次の実行で変更を読み込みます。
+
+外部テーマにイベントの `styles` を重ね、共通の背景・文字、種類別の `default`、名前付き `style`、その場所の `style_overrides` の順で解決します。系列はさらに名前付きスタイルの線・面だけを継承して個別に上書きできます。オブジェクトは項目単位、配列は全体を置換します。省略は継承、任意項目の `null` は解除です。`false`、0、空配列は明示値です。
+
+| オーバーレイ | 名前付きスタイルの場所 |
+|---|---|
+| グラフ | `graph` |
+| 地図 | `map` |
+| メトリクス | `metric` |
+| テキスト・時刻 | `text_overlay`・`time`。共通文字設定は `text` |
+| POI | `poi`。ソース・個別項目の `style` から参照 |
+
+地図・グラフの `poi_icon_size` は、その表示先で画像のサイズを上書きします。GPXウェイポイントに個別の外観を指定する場合は、`points_of_interest.items` で既存の生成ID（例 `gpx_wpt_1_1`）を指定できます。プログラムの既定値、`poi.default`、ソースのスタイル・明示値、個別項目のスタイル・明示値の順で適用します。
+
+### 従来の設定を移行する
+
+1. グラフ単位の `style_path` にある Matplotlib 設定をテーマの `graph.<名前>.rc_params` に移します。外観に関するJSON互換の rcParams を指定できます。オーバーレイには `"style": "<名前>"` を指定します。
+2. `line_color` と `line_thickness` は `line.color` と `line.width`、`current_marker_color` は `current_marker.color` に移します。従来実際に描画されていた線色・太さを採用してください。線幅・フォントサイズは Matplotlib のポイント、現在位置マーカーの半径・太さ、アイコンサイズ、余白はピクセルです。
+3. グラフ単位の旧 `style_path` を取り除いてから、ルートでテーマを参照します。旧 `.mplstyle` 単独での読み込みは移行期間中利用できます。旧形式の明示値は外部テーマに優先し、`style_overrides` と競合すると後者が優先されます。警告に示された旧項目を削除するとテーマの値が反映されます。
+
+### 面塗り・色分け
+
+`fill.enabled` を有効にし、`type` で `solid` または `gradient` を選びます。`baseline` は変換後の数値または表示下端の `"y_min"`（既定）です。数値基準は表示範囲外でも保持します。`baseline_alpha` から `peak_alpha` まで、基準値の上下それぞれでY方向に線形に変化します。複数系列は配列の末尾が手前です。`reveal` は走行済み区間の表示範囲を制御します。
+
+| `fill.color_mode` | 色の判定 |
+|---|---|
+| `fixed` | 面の `color`。省略時は系列の線色 |
+| `sign` | 基準値を境に `positive_color` と `negative_color` を使用 |
+| `value` | 単位変換後のY値 |
+| `column` | 系列またはグラフの `color_column` に `color_multiplier`（既定1）を掛けた値 |
+| `slope` | データ座標で計算した傾きに `slope_multiplier` を掛けた値 |
+
+`column`、`slope`、`value` は昇順の `color_boundaries` と、境界数より1色多い `colors` を使います。境界値は上側の色です。`fill.apply_to_line` は線にも同じ配色を適用し、面を無効にして線だけを色分けすることもできます。
+
+`color_interpolation` はグラフの補間方法を継承し、`linear` または `previous` に上書きできます。時間軸の補間は `max_interpolation_gap_seconds` の範囲内です。X・Yが欠ける区間では線・面を分断します。色列だけが欠ける場合は形を維持し、面は `fill.color` または線色、線は線色を使います。GPX系列の `route_grade_percent` は予定ルートの距離・高度から計算します。
+
+`slope_window` は変換後のX単位です。各観測点を中心とする窓の両端でYを線形補間し、差分を実際の窓幅で割ります。系列端では窓を縮め、省略時は隣接観測点から数値微分します。欠損・重複X・Xの逆行で計算区間を分割します。距離km・高度mなら `slope_multiplier: 0.1` で勾配%になります。
+
+### サンプル画像
+
+[12種類の描画例](examples/graph-styles/)は合成した走行データと予定ルートを使います。リポジトリのルートで次のコマンドを実行すると、同じディレクトリにPNGを再生成できます。
+
+```sh
+PYTHONPATH=. python examples/graph-styles/render.py
+```
+
+[単一ファイルの設定](examples/graph-styles/standalone.json)、[テーマを使う設定](examples/graph-styles/gallery.json)、[イベント固有の上書き](examples/graph-styles/override.json)を比較できます。

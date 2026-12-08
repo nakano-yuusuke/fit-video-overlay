@@ -1,0 +1,36 @@
+{
+  "input": {
+    "mp4_dir": ".",
+    "fit_path": "demo.fit",
+    "output_dir": "output"
+  },
+  "styles": {
+    "graph": {
+      "altitude": {
+        "fill": {
+          "enabled": true,
+          "type": "gradient",
+          "baseline": "y_min",
+          "baseline_alpha": 0,
+          "peak_alpha": 0.8
+        }
+      }
+    }
+  },
+  "overlays": [
+    {
+      "id": "altitude",
+      "type": "graph",
+      "x": 0,
+      "y": 0,
+      "width": 640,
+      "height": 200,
+      "column": "altitude",
+      "style": "altitude",
+      "viewport_mode": "overview",
+      "sample_interval_seconds": 1,
+      "x_column": "distance",
+      "x_multiplier": 0.001
+    }
+  ]
+}

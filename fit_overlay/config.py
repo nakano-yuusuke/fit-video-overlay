@@ -6,10 +6,13 @@ import datetime
 import json
 import math
 import re
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+
+from .styles import resolve_config_styles
 
 
 Color = tuple[int, int, int]
@@ -93,20 +96,31 @@ class TextColumnOverlayConfig(OverlayConfig):
 
 @dataclass(frozen=True)
 class GraphSeriesConfig:
+    fill: dict = field(default_factory=dict)
+    line_options: dict = field(default_factory=dict)
+    color_column: str | None = None
+    color_multiplier: float = 1.0
+    color_interpolation: str = "linear"
     source: str = "fit"
     x_column: str | None = None
     x_multiplier: float = 1.0
     column: str = ""
     multiplier: float = 1.0
     line_color: Color = (80, 220, 255)
-    line_thickness: int = 3
+    line_thickness: float = 3
     line_draw_style: str = "auto"
     reveal: str = "all"
 
 
 @dataclass(frozen=True)
 class GraphOverlayConfig(OverlayConfig):
+    fill: dict = field(default_factory=dict)
+    line_options: dict = field(default_factory=dict)
+    color_column: str | None = None
+    color_multiplier: float = 1.0
+    color_interpolation: str = "linear"
     style_path: Path | None = None
+    rc_params: dict = field(default_factory=dict)
     engine: str = "matplotlib_strip"
     plot_type: str = "line"
     line_draw_style: str = "auto"
@@ -130,7 +144,7 @@ class GraphOverlayConfig(OverlayConfig):
     axis_color: Color = (180, 180, 180)
     line_color: Color = (80, 220, 255)
     text_color: Color = (255, 255, 255)
-    line_thickness: int = 3
+    line_thickness: float = 3
     padding: tuple[int, int, int, int] = (50, 20, 20, 40)
     strip_pixels_per_second: float | None = None
     matplotlib_dpi: int = 100
@@ -528,6 +542,7 @@ def load_processor_config(path: Path) -> ProcessorConfig:
         raise ValueError("設定JSONのルートはオブジェクトである必要があります。")
 
     base_dir = config_path.parent
+    raw = resolve_config_styles(raw, base_dir)
     input_config = _mapping(raw, "input")
     resources = _parse_resources(raw.get("resources"))
     processing = _mapping(raw, "processing", required=False)
@@ -1181,7 +1196,9 @@ def _parse_overlay(
             common=_COMMON_KEYS,
             specific={
                 "style_path",
+                "rc_params",
                 "engine",
+                "fill", "line_options", "color_column", "color_multiplier", "color_interpolation",
                 "plot_type",
                 "line_draw_style",
                 "viewport_mode",
@@ -1326,6 +1343,8 @@ def _parse_overlay(
         x_column = None if x_column_value is None else str(x_column_value)
         return GraphOverlayConfig(
             **common,
+            **_graph_paint_options(raw),
+            rc_params=_graph_rc_params(raw.get("rc_params", {})),
             style_path=style_path,
             engine=engine,
             plot_type=plot_type,
@@ -1375,7 +1394,7 @@ def _parse_overlay(
             axis_color=_color(raw.get("axis_color", [180, 180, 180])),
             line_color=_color(raw.get("line_color", [80, 220, 255])),
             text_color=value_text.color,
-            line_thickness=_positive_int(
+            line_thickness=_positive_float(
                 raw.get("line_thickness", 3),
                 f"overlays.{common['id']}.line_thickness",
             ),
@@ -1403,9 +1422,7 @@ def _parse_overlay(
                 f"overlays.{common['id']}.x_axis_nbins",
             ),
             show_current_marker=bool(raw.get("show_current_marker", False)),
-            current_marker_color=_color(
-                raw.get("current_marker_color", [255, 80, 80])
-            ),
+            current_marker_color=_color(raw.get("current_marker_color", [255, 80, 80])),
             current_marker_thickness=_positive_int(
                 raw.get("current_marker_thickness", 2),
                 f"overlays.{common['id']}.current_marker_thickness",
@@ -1685,6 +1702,93 @@ def _parse_videos(raw: Any, layout: LayoutConfig) -> VideoConfig:
         resize_mode=resize_mode,
         background_color=background_color,
     )
+
+
+def _graph_paint_options(raw):
+    fill = raw.get("fill", {})
+    if not isinstance(fill, dict) or fill.get("type", "solid") not in {
+        "solid",
+        "gradient",
+    }:
+        raise ValueError("Invalid graph fill")
+    allowed = {
+        "enabled",
+        "type",
+        "baseline",
+        "color",
+        "alpha",
+        "baseline_alpha",
+        "peak_alpha",
+        "color_mode",
+        "colors",
+        "color_boundaries",
+        "apply_to_line",
+        "slope_window",
+        "slope_multiplier",
+        "positive_color",
+        "negative_color",
+    }
+    if unknown := fill.keys() - allowed:
+        raise ValueError(f"Unsupported fill properties: {sorted(unknown)}")
+    baseline = fill.get("baseline", "y_min")
+    if baseline != "y_min" and not (
+        isinstance(baseline, (int, float)) and math.isfinite(baseline)
+    ):
+        raise ValueError("fill.baseline must be a finite number or y_min")
+    if "color" in fill:
+        _color(fill["color"])
+    for key in ("enabled", "apply_to_line"):
+        if key in fill and not isinstance(fill[key], bool):
+            raise ValueError(f"fill.{key} must be boolean")
+    mode = fill.get("color_mode", "fixed")
+    if mode not in {"fixed", "column", "sign", "slope", "value"}:
+        raise ValueError("Invalid fill.color_mode")
+    if mode == "column" and not raw.get("color_column") and not raw.get("series"):
+        raise ValueError("fill.color_mode=column requires color_column")
+    if mode in {"column", "slope", "value"}:
+        bounds = fill.get("color_boundaries", [])
+        if not isinstance(bounds, list) or not all(
+            isinstance(v, (int, float)) for v in bounds
+        ):
+            raise ValueError("fill.color_boundaries must be a numeric array")
+        if not all(math.isfinite(v) for v in bounds) or any(
+            a >= b for a, b in zip(bounds, bounds[1:])
+        ):
+            raise ValueError("color_boundaries must be strictly increasing")
+        if len(fill.get("colors", [])) != len(bounds) + 1:
+            raise ValueError("colors must contain one more entry than color_boundaries")
+        for color in fill["colors"]:
+            _color(color)
+    if mode == "sign":
+        for key in ("positive_color", "negative_color"):
+            _color(_required(fill, key))
+    for key in ("alpha", "baseline_alpha", "peak_alpha"):
+        if key in fill:
+            _alpha(fill[key], key)
+    if "slope_window" in fill:
+        _positive_float(fill["slope_window"], "slope_window")
+    return dict(
+        fill=fill,
+        line_options=raw.get("line_options", {}),
+        color_column=raw.get("color_column"),
+        color_multiplier=float(raw.get("color_multiplier", 1)),
+        color_interpolation=_interpolation(
+            raw.get("color_interpolation", raw.get("interpolation", "linear"))
+        ),
+    )
+
+
+def _graph_rc_params(values: Any) -> dict:
+    if not isinstance(values, dict):
+        raise ValueError("rc_params must be an object")
+    if values:
+        from matplotlib import RcParams
+
+        try:
+            RcParams(values)
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ValueError(f"Invalid graph rc_params: {exc}") from exc
+    return values
 
 
 def _parse_styles(raw: Any, base_dir: Path) -> StylesConfig:
@@ -2198,7 +2302,7 @@ def _parse_poi_items(
                 f"points_of_interest.items[{index}].distance_m",
             )
         )
-        if distance_m is None and lat is None:
+        if distance_m is None and lat is None and not re.fullmatch(r"gpx_wpt_[1-9][0-9]*_[1-9][0-9]*", point_id):
             raise ValueError(
                 f"points_of_interest.items[{index}]にはdistance_mまたはlat/lonが必要です。"
             )
@@ -2601,6 +2705,7 @@ def _parse_graph_series(
                 "x_multiplier",
                 "column",
                 "multiplier",
+                "fill", "line_options", "color_column", "color_multiplier", "color_interpolation",
                 "line_color",
                 "line_thickness",
                 "line_draw_style",
@@ -2644,6 +2749,7 @@ def _parse_graph_series(
             )
         result.append(
             GraphSeriesConfig(
+                **_graph_paint_options({**overlay_raw, **item}),
                 source=source,
                 x_column=None if x_column_value is None else str(x_column_value),
                 x_multiplier=float(
@@ -2662,7 +2768,7 @@ def _parse_graph_series(
                         overlay_raw.get("line_color", [80, 220, 255]),
                     )
                 ),
-                line_thickness=_positive_int(
+                line_thickness=_positive_float(
                     item.get(
                         "line_thickness",
                         overlay_raw.get("line_thickness", 3),
@@ -2735,6 +2841,8 @@ def _parse_directional_icons(
         raise ValueError(
             f"directional_iconsに未対応の方向があります: {sorted(unknown)}"
         )
+    if any(raw[key] is None for key in required_directions):
+        raise ValueError("directional_icons requires non-null paths")
     return DirectionalIconsConfig(
         north=_resolve_path(base_dir, raw["north"]),
         east=_resolve_path(base_dir, raw["east"]),
@@ -2758,7 +2866,7 @@ def _mapping(
 
 
 def _required(raw: dict[str, Any], key: str) -> Any:
-    if key not in raw:
+    if raw.get(key) is None:
         raise ValueError(f"必須設定がありません: {key}")
     return raw[key]
 

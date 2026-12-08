@@ -1,0 +1,181 @@
+{
+  "input": {
+    "mp4_dir": ".",
+    "fit_path": "demo.fit",
+    "output_dir": "output"
+  },
+  "style_path": "../../themes/sora.json",
+  "overlays": [
+    {
+      "id": "line",
+      "type": "graph",
+      "x": 0,
+      "y": 0,
+      "width": 640,
+      "height": 200,
+      "column": "speed",
+      "style": "line",
+      "viewport_mode": "overview",
+      "sample_interval_seconds": 1
+    },
+    {
+      "id": "altitude_solid",
+      "type": "graph",
+      "x": 0,
+      "y": 0,
+      "width": 640,
+      "height": 200,
+      "column": "altitude",
+      "style": "altitude_solid",
+      "viewport_mode": "overview",
+      "sample_interval_seconds": 1,
+      "x_column": "distance",
+      "x_multiplier": 0.001
+    },
+    {
+      "id": "altitude",
+      "type": "graph",
+      "x": 0,
+      "y": 0,
+      "width": 640,
+      "height": 200,
+      "column": "altitude",
+      "style": "altitude",
+      "viewport_mode": "overview",
+      "sample_interval_seconds": 1,
+      "x_column": "distance",
+      "x_multiplier": 0.001
+    },
+    {
+      "id": "altitude_grade",
+      "type": "graph",
+      "x": 0,
+      "y": 0,
+      "width": 640,
+      "height": 200,
+      "column": "altitude",
+      "style": "altitude_grade",
+      "viewport_mode": "overview",
+      "sample_interval_seconds": 1,
+      "x_column": "distance",
+      "x_multiplier": 0.001,
+      "color_column": "grade_percent"
+    },
+    {
+      "id": "altitude_slope",
+      "type": "graph",
+      "x": 0,
+      "y": 0,
+      "width": 640,
+      "height": 200,
+      "column": "altitude",
+      "style": "altitude_slope",
+      "viewport_mode": "overview",
+      "sample_interval_seconds": 1,
+      "x_column": "distance",
+      "x_multiplier": 0.001
+    },
+    {
+      "id": "margin",
+      "type": "graph",
+      "x": 0,
+      "y": 0,
+      "width": 640,
+      "height": 200,
+      "column": "margin",
+      "style": "margin",
+      "viewport_mode": "overview",
+      "sample_interval_seconds": 1
+    },
+    {
+      "id": "signal",
+      "type": "graph",
+      "x": 0,
+      "y": 0,
+      "width": 640,
+      "height": 200,
+      "column": "signal",
+      "style": "signal",
+      "viewport_mode": "overview",
+      "sample_interval_seconds": 1,
+      "line_draw_style": "steps-post"
+    },
+    {
+      "id": "route_altitude",
+      "type": "graph",
+      "x": 0,
+      "y": 0,
+      "width": 640,
+      "height": 200,
+      "column": "altitude",
+      "style": "route_altitude",
+      "viewport_mode": "overview",
+      "sample_interval_seconds": 1,
+      "x_column": "distance",
+      "x_multiplier": 0.001,
+      "gpx_path": "route.gpx",
+      "series": [
+        {
+          "source": "gpx",
+          "column": "route_altitude_m",
+          "style": "route_altitude",
+          "reveal": "all"
+        },
+        {
+          "source": "fit",
+          "column": "altitude",
+          "style": "altitude",
+          "reveal": "past"
+        }
+      ]
+    },
+    {
+      "id": "power_zone",
+      "type": "graph",
+      "x": 0,
+      "y": 0,
+      "width": 640,
+      "height": 200,
+      "column": "power",
+      "style": "power_zone",
+      "viewport_mode": "overview",
+      "sample_interval_seconds": 1
+    },
+    {
+      "id": "power_change",
+      "type": "graph",
+      "x": 0,
+      "y": 0,
+      "width": 640,
+      "height": 200,
+      "column": "power",
+      "style": "power_change",
+      "viewport_mode": "overview",
+      "sample_interval_seconds": 1
+    },
+    {
+      "id": "heart_rate",
+      "type": "graph",
+      "x": 0,
+      "y": 0,
+      "width": 640,
+      "height": 200,
+      "column": "heart_rate",
+      "style": "heart_rate",
+      "viewport_mode": "overview",
+      "sample_interval_seconds": 1
+    },
+    {
+      "id": "line_zone",
+      "type": "graph",
+      "x": 0,
+      "y": 0,
+      "width": 640,
+      "height": 200,
+      "column": "power",
+      "style": "line_zone",
+      "viewport_mode": "overview",
+      "sample_interval_seconds": 1
+    }
+  ]
+}

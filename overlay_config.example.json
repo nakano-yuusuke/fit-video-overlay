@@ -1,4 +1,5 @@
 {
+    "style_path": "themes/default.json",
     "standalone_video": {
         "enabled": false,
         "fps": 30,
@@ -230,7 +231,6 @@
             "line_draw_style": "linear",
             "viewport_mode": "follow",
             "follow_anchor_ratio": 0.7,
-            "style_path": "graph_speed.mplstyle",
             "column": "speed",
             "multiplier": 3.6,
             "value_format": "{value:.1f} km/h",
@@ -239,30 +239,30 @@
             "window_seconds": 60,
             "y_min": 0,
             "y_max": 60,
-            "background": {
-                "type": "solid",
-                "color": [16, 16, 16]
-            },
-            "plot_background_color": [255, 255, 255],
-            "padding": [50, 20, 20, 55],
-            "show_axes": true,
-            "axes_layer_order": "behind",
-            "show_x_axis_labels": true,
-            "show_current_marker": true,
-            "current_marker_color": [255, 80, 80],
             "show_poi": true,
             "poi_position": "bottom",
-            "poi_icon_size": [20, 20],
-            "poi_text": {
-                "font_size": 20,
-                "color": [255, 255, 255],
-                "thickness": 3
-            },
-            "value_text": {
-                "position": [12, 34],
-                "font_size": 29,
-                "color": [255, 255, 255],
-                "thickness": 2
+            "style": "speed_graph",
+            "style_overrides": {
+                "current_marker": {
+                    "color": [
+                        255,
+                        80,
+                        80
+                    ]
+                },
+                "poi_icon_size": [
+                    20,
+                    20
+                ],
+                "poi_text": {
+                    "font_size": 20,
+                    "color": [
+                        255,
+                        255,
+                        255
+                    ],
+                    "thickness": 3
+                }
             }
         },
         {
@@ -277,35 +277,34 @@
             "engine": "matplotlib_strip",
             "plot_type": "line",
             "viewport_mode": "overview",
-            "style_path": "graph_altitude.mplstyle",
             "x_column": "distance",
             "x_multiplier": 0.001,
             "x_value_format": "{value:.0f} km",
             "column": "altitude",
             "value_format": "{value:.0f} m",
-            "background": {
-                "type": "solid",
-                "color": [16, 16, 16]
-            },
-            "plot_background_color": [255, 255, 255],
-            "padding": [50, 20, 20, 55],
-            "show_axes": true,
-            "axes_layer_order": "behind",
-            "show_x_axis_labels": true,
-            "show_current_marker": true,
-            "current_marker_color": [255, 80, 80],
             "show_poi": true,
-            "poi_icon_size": [20, 20],
-            "poi_text": {
-                "font_size": 20,
-                "color": [255, 255, 255],
-                "thickness": 3
-            },
-            "value_text": {
-                "position": [12, 34],
-                "font_size": 29,
-                "color": [255, 255, 255],
-                "thickness": 2
+            "style": "altitude_graph",
+            "style_overrides": {
+                "current_marker": {
+                    "color": [
+                        255,
+                        80,
+                        80
+                    ]
+                },
+                "poi_icon_size": [
+                    20,
+                    20
+                ],
+                "poi_text": {
+                    "font_size": 20,
+                    "color": [
+                        255,
+                        255,
+                        255
+                    ],
+                    "thickness": 3
+                }
             }
         },
         {
@@ -321,7 +320,6 @@
             "plot_type": "line",
             "line_draw_style": "steps-post",
             "viewport_mode": "overview",
-            "style_path": "graph_signal.mplstyle",
             "x_column": "route_progress_m",
             "x_multiplier": 0.001,
             "x_value_format": "{value:.0f} km",
@@ -329,29 +327,29 @@
             "value_format": "{value:.0f} signals/km",
             "interpolation": "previous",
             "y_min": 0,
-            "background": {
-                "type": "solid",
-                "color": [16, 16, 16]
-            },
-            "plot_background_color": [255, 255, 255],
-            "padding": [50, 20, 20, 55],
-            "show_axes": true,
-            "axes_layer_order": "behind",
-            "show_x_axis_labels": true,
-            "show_current_marker": true,
-            "current_marker_color": [255, 80, 80],
             "show_poi": true,
-            "poi_icon_size": [20, 20],
-            "poi_text": {
-                "font_size": 20,
-                "color": [255, 255, 255],
-                "thickness": 3
-            },
-            "value_text": {
-                "position": [12, 34],
-                "font_size": 29,
-                "color": [255, 255, 255],
-                "thickness": 2
+            "style": "signal_graph",
+            "style_overrides": {
+                "current_marker": {
+                    "color": [
+                        255,
+                        80,
+                        80
+                    ]
+                },
+                "poi_icon_size": [
+                    20,
+                    20
+                ],
+                "poi_text": {
+                    "font_size": 20,
+                    "color": [
+                        255,
+                        255,
+                        255
+                    ],
+                    "thickness": 3
+                }
             }
         },
         {

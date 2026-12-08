@@ -1,0 +1,313 @@
+{
+  "graph": {
+    "default": {
+      "rc_params": {
+        "figure.facecolor": "0.06",
+        "axes.facecolor": "0.06",
+        "axes.edgecolor": "0.25",
+        "axes.labelcolor": "black",
+        "axes.linewidth": "1.2",
+        "xtick.color": "white",
+        "ytick.color": "white",
+        "xtick.major.size": "0",
+        "ytick.major.size": "4",
+        "ytick.major.width": "1.0",
+        "grid.color": "0.65",
+        "grid.alpha": "0.40",
+        "grid.linewidth": "0.8",
+        "lines.solid_capstyle": "round",
+        "path.simplify": true
+      }
+    },
+    "altitude_graph_follow": {
+      "background": {
+        "type": "solid",
+        "color": [16, 16, 16],
+        "alpha": 0.88
+      },
+      "padding": [36, 10, 8, 42],
+      "matplotlib_dpi": 100,
+      "show_axes": true,
+      "axes_layer_order": "behind",
+      "show_x_axis_labels": true,
+      "show_current_marker": true,
+      "current_marker": {
+        "color": [255, 80, 80],
+        "thickness": 2,
+        "radius": 5
+      },
+      "poi_icon_size": [28, 28],
+      "value_text": {
+        "position": [196, 22],
+        "font_size": 18,
+        "color": [255, 255, 255],
+        "thickness": 2
+      },
+      "show_value": false
+    },
+    "altitude_graph_overview": {
+      "background": {
+        "type": "solid",
+        "color": [16, 16, 16],
+        "alpha": 0.88
+      },
+      "padding": [48, 8, 10, 28],
+      "matplotlib_dpi": 100,
+      "show_axes": true,
+      "axes_layer_order": "behind",
+      "show_x_axis_labels": true,
+      "show_current_marker": true,
+      "current_marker": {
+        "color": [255, 80, 80],
+        "thickness": 2,
+        "radius": 5
+      },
+      "value_text": {
+        "position": [600, 22],
+        "font_size": 18,
+        "color": [255, 255, 255],
+        "thickness": 2
+      }
+    },
+    "signal_graph_overview": {
+      "background": {
+        "type": "solid",
+        "color": [16, 16, 16],
+        "alpha": 0.88
+      },
+      "line": {
+        "color": [255, 140, 80],
+        "width": 2
+      },
+      "padding": [48, 4, 10, 4],
+      "matplotlib_dpi": 100,
+      "show_axes": false,
+      "show_x_axis_labels": false,
+      "show_current_marker": true,
+      "current_marker": {
+        "color": [255, 80, 80],
+        "thickness": 2,
+        "radius": 4
+      },
+      "show_value": true,
+      "value_text": {
+        "position": [530, 20],
+        "font_size": 16,
+        "color": [255, 255, 255],
+        "thickness": 2
+      }
+    },
+    "graph_route_margin_overview": {
+      "matplotlib_dpi": 100,
+      "show_axes": true,
+      "axes_layer_order": "behind",
+      "show_x_axis_labels": true,
+      "current_marker": {
+        "color": [255, 80, 80],
+        "thickness": 2,
+        "radius": 5
+      }
+    },
+    "speed_graph": {
+      "background": {
+        "type": "solid",
+        "color": [16, 16, 16]
+      },
+      "padding": [50, 20, 20, 55],
+      "show_axes": true,
+      "axes_layer_order": "behind",
+      "show_x_axis_labels": true,
+      "show_current_marker": true,
+      "value_text": {
+        "position": [12, 34],
+        "font_size": 29,
+        "color": [255, 255, 255],
+        "thickness": 2
+      }
+    },
+    "altitude_graph": {
+      "background": {
+        "type": "solid",
+        "color": [16, 16, 16]
+      },
+      "padding": [50, 20, 20, 55],
+      "show_axes": true,
+      "axes_layer_order": "behind",
+      "show_x_axis_labels": true,
+      "show_current_marker": true,
+      "value_text": {
+        "position": [12, 34],
+        "font_size": 29,
+        "color": [255, 255, 255],
+        "thickness": 2
+      }
+    },
+    "signal_graph": {
+      "background": {
+        "type": "solid",
+        "color": [16, 16, 16]
+      },
+      "padding": [50, 20, 20, 55],
+      "show_axes": true,
+      "axes_layer_order": "behind",
+      "show_x_axis_labels": true,
+      "show_current_marker": true,
+      "value_text": {
+        "position": [12, 34],
+        "font_size": 29,
+        "color": [255, 255, 255],
+        "thickness": 2
+      }
+    },
+    "graph_speed_follow": {
+      "background": {
+        "type": "solid",
+        "color": [16, 16, 16],
+        "alpha": 0.9
+      },
+      "padding": [46, 18, 20, 52],
+      "matplotlib_dpi": 100,
+      "show_axes": true,
+      "axes_layer_order": "behind",
+      "show_x_axis_labels": true,
+      "show_current_marker": true,
+      "current_marker": {
+        "color": [255, 80, 80],
+        "thickness": 2,
+        "radius": 5
+      },
+      "value_text": {
+        "position": [12, 32],
+        "font_size": 26,
+        "color": [255, 255, 255],
+        "thickness": 2
+      },
+      "poi_icon_size": [24, 24]
+    },
+    "graph_power_follow": {
+      "background": {
+        "type": "solid",
+        "color": [16, 16, 16],
+        "alpha": 0.9
+      },
+      "padding": [46, 18, 20, 52],
+      "matplotlib_dpi": 100,
+      "show_axes": true,
+      "axes_layer_order": "behind",
+      "show_x_axis_labels": true,
+      "show_current_marker": true,
+      "current_marker": {
+        "color": [255, 80, 80],
+        "thickness": 2,
+        "radius": 5
+      },
+      "value_text": {
+        "position": [12, 32],
+        "font_size": 26,
+        "color": [255, 255, 255],
+        "thickness": 2
+      },
+      "poi_icon_size": [24, 24]
+    },
+    "graph_cadence_follow": {
+      "background": {
+        "type": "solid",
+        "color": [16, 16, 16],
+        "alpha": 0.9
+      },
+      "padding": [46, 18, 20, 52],
+      "matplotlib_dpi": 100,
+      "show_axes": true,
+      "axes_layer_order": "behind",
+      "show_x_axis_labels": true,
+      "show_current_marker": true,
+      "current_marker": {
+        "color": [255, 80, 80],
+        "thickness": 2,
+        "radius": 5
+      },
+      "value_text": {
+        "position": [12, 32],
+        "font_size": 26,
+        "color": [255, 255, 255],
+        "thickness": 2
+      },
+      "poi_icon_size": [24, 24]
+    },
+    "graph_altitude_overview": {
+      "background": {
+        "type": "solid",
+        "color": [16, 16, 16],
+        "alpha": 0.9
+      },
+      "padding": [46, 18, 20, 52],
+      "matplotlib_dpi": 100,
+      "show_axes": true,
+      "axes_layer_order": "behind",
+      "show_x_axis_labels": true,
+      "show_current_marker": true,
+      "current_marker": {
+        "color": [255, 80, 80],
+        "thickness": 2,
+        "radius": 5
+      },
+      "value_text": {
+        "position": [12, 32],
+        "font_size": 26,
+        "color": [255, 255, 255],
+        "thickness": 2
+      },
+      "poi_icon_size": [24, 24]
+    },
+    "graph_signal_overview": {
+      "background": {
+        "type": "solid",
+        "color": [16, 16, 16],
+        "alpha": 0.9
+      },
+      "padding": [46, 18, 20, 52],
+      "matplotlib_dpi": 100,
+      "show_axes": true,
+      "axes_layer_order": "behind",
+      "show_x_axis_labels": true,
+      "show_current_marker": true,
+      "current_marker": {
+        "color": [255, 80, 80],
+        "thickness": 2,
+        "radius": 5
+      },
+      "value_text": {
+        "position": [12, 32],
+        "font_size": 26,
+        "color": [255, 255, 255],
+        "thickness": 2
+      },
+      "poi_icon_size": [24, 24]
+    },
+    "graph_route_altitude_overview": {
+      "background": {
+        "type": "solid",
+        "color": [16, 16, 16],
+        "alpha": 0.9
+      },
+      "padding": [46, 18, 20, 52],
+      "matplotlib_dpi": 100,
+      "show_axes": true,
+      "axes_layer_order": "behind",
+      "show_x_axis_labels": true,
+      "show_current_marker": true,
+      "current_marker": {
+        "color": [255, 80, 80],
+        "thickness": 2,
+        "radius": 5
+      },
+      "value_text": {
+        "position": [12, 32],
+        "font_size": 26,
+        "color": [255, 255, 255],
+        "thickness": 2
+      },
+      "poi_icon_size": [24, 24]
+    }
+  }
+}
