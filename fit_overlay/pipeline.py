@@ -91,6 +91,7 @@ def _timed_step(name: str, **details: object):
         name,
         detail_text,
         f"{start_rss:.1f}" if start_rss is not None else "unknown",
+        extra={"step_name": name, "step_details": details},
     )
     start = perf_counter()
     try:

@@ -538,10 +538,14 @@ def load_processor_config(path: Path) -> ProcessorConfig:
     config_path = path.resolve()
     with config_path.open(encoding="utf-8") as file:
         raw = json.load(file)
+    return parse_processor_config(raw, config_path.parent)
+
+
+def parse_processor_config(raw: dict, base_dir: Path) -> ProcessorConfig:
+    """Resolve and validate a settings document relative to its project directory."""
     if not isinstance(raw, dict):
         raise ValueError("設定JSONのルートはオブジェクトである必要があります。")
 
-    base_dir = config_path.parent
     raw = resolve_config_styles(raw, base_dir)
     input_config = _mapping(raw, "input")
     resources = _parse_resources(raw.get("resources"))

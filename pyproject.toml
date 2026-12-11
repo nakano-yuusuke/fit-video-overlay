@@ -18,6 +18,9 @@ dependencies = [
     "tzdata==2025.2",
 ]
 
+[project.optional-dependencies]
+gui = ["PySide6-Essentials==6.12.1"]
+
 [dependency-groups]
 dev = ["pytest==9.2.0"]
 
