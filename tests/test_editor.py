@@ -128,18 +128,23 @@ def test_attribute_dialog_edits_inherited_and_nested_settings(tmp_path, monkeypa
 def test_media_list_closes_before_loading_and_on_reselection(tmp_path):
     from PySide6.QtCore import Qt
     from PySide6.QtTest import QTest
-    from fit_overlay.editor import MediaPicker
 
     app = QApplication.instance() or QApplication([])
-    picker = MediaPicker()
+    editor = Editor()
+    picker = editor.media
+    picker.changed.disconnect(editor.show_media)
     paths = [tmp_path / f"DJI_{i:04}.MP4" for i in range(85)]
     picker.set_paths(paths)
-    picker.show()
+    editor.show()
+    app.processEvents()
+    original_position = editor.listing.pos()
     seen = []
     picker.changed.connect(lambda: seen.append((picker.currentData(), picker.choices.isVisible())))
     for _ in range(2):
         picker.button.click()
         app.processEvents()
+        assert picker.choices.isVisible() and picker.choices.height() > 0
+        assert editor.listing.pos() == original_position
         item = picker.choices.item(26)
         picker.choices.scrollToItem(item)
         QTest.mouseClick(picker.choices.viewport(), Qt.MouseButton.LeftButton,
@@ -151,4 +156,4 @@ def test_media_list_closes_before_loading_and_on_reselection(tmp_path):
     QTest.keyClick(picker.choices, Qt.Key.Key_Escape)
     assert picker.currentData() == str(paths[26])
     assert picker.choices.isHidden()
-    picker.close()
+    editor.close()

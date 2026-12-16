@@ -14,7 +14,7 @@ import PySide6
 from PySide6.QtCore import Qt, QLineF, QRectF, QProcess, QProcessEnvironment
 from PySide6.QtGui import QColor, QImage, QPen, QPixmap, QPainter
 from PySide6.QtWidgets import (
-    QCheckBox, QColorDialog, QDialog, QDialogButtonBox, QDoubleSpinBox, QFileDialog, QFormLayout, QGraphicsItem, QGraphicsRectItem,
+    QCheckBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFileDialog, QFormLayout, QGraphicsItem, QGraphicsRectItem,
     QGraphicsScene, QGraphicsView, QInputDialog, QLabel,
     QMainWindow, QMessageBox, QPlainTextEdit, QPushButton, QSlider,
     QHBoxLayout, QProgressBar, QSpinBox, QSplitter, QVBoxLayout, QWidget,
@@ -133,7 +133,16 @@ class Canvas(QGraphicsView):
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
+        self.fit_scene()
+
+    def fit_scene(self):
         self.fitInView(self.sceneRect(), Qt.AspectRatioMode.KeepAspectRatio)
+        if not self.sceneRect().isEmpty():
+            width = self.mapFromScene(self.sceneRect()).boundingRect().width()
+            margin = max(0, (self.width() - width) // 2)
+            self.timeline_layout.setStretch(0, margin)
+            self.timeline_layout.setStretch(1, width)
+            self.timeline_layout.setStretch(2, margin)
 
 
 class Editor(QMainWindow):
@@ -167,7 +176,9 @@ class Editor(QMainWindow):
         self.timeline = QSlider(Qt.Orientation.Horizontal)
         self.timeline.setTracking(False)
         self.timeline.valueChanged.connect(self.show_frame)
-        side.addWidget(self.timeline)
+        self.timeline.setAccessibleName("動画の表示位置")
+        self.timeline.setEnabled(False)
+        self.timeline.sliderMoved.connect(lambda tick: self.clock.setText(f"{tick / self.fps:.3f} 秒"))
         self.live = QCheckBox("実データを重ねる")
         self.live.toggled.connect(self.toggle_live)
         side.addWidget(self.live)
@@ -193,8 +204,8 @@ class Editor(QMainWindow):
         self.spacing.valueChanged.connect(self.update_grid)
         self.update_grid()
         self.clock = QLabel()
-        side.addWidget(self.clock)
-        self.listing = InlinePicker("オーバーレイを選択", "部品なし")
+        self.clock.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.listing = InlinePicker("オーバーレイを選択", "部品なし", overlay=True)
         self.listing.changed.connect(self.select)
         side.addWidget(QLabel("オーバーレイ"))
         side.addWidget(self.listing)
@@ -207,8 +218,7 @@ class Editor(QMainWindow):
         raw_toggle.toggled.connect(self.properties.setVisible)
         self.properties.hide()
         side.addWidget(self.properties)
-        for title, fn in [("部品の設定を適用", self.apply_properties), ("グラフの線色", lambda: self.graph_line("color")),
-                          ("グラフの線幅", lambda: self.graph_line("width")),
+        for title, fn in [("部品の設定を適用", self.apply_properties),
                           ("画像アセットを読み込む", self.icon), ("実データでプレビュー", lambda: self.run("preview")),
                           ("選択素材を試し出力", lambda: self.run("sample")), ("全体を生成", lambda: self.run("all"))]:
             b = QPushButton(title)
@@ -219,7 +229,18 @@ class Editor(QMainWindow):
                 raw_toggle.toggled.connect(b.setVisible)
         side.addStretch()
         split = QSplitter()
-        split.addWidget(self.view)
+        preview = QWidget()
+        preview_layout = QVBoxLayout(preview)
+        preview_layout.setContentsMargins(0, 0, 0, 0)
+        preview_layout.addWidget(self.view, 1)
+        self.view.timeline_layout = QHBoxLayout()
+        self.view.timeline_layout.setSpacing(0)
+        self.view.timeline_layout.addStretch()
+        self.view.timeline_layout.addWidget(self.timeline, 1)
+        self.view.timeline_layout.addStretch()
+        preview_layout.addLayout(self.view.timeline_layout)
+        preview_layout.addWidget(self.clock)
+        split.addWidget(preview)
         split.addWidget(panel)
         split.setSizes([900, 380])
         self.setCentralWidget(split)
@@ -315,7 +336,7 @@ class Editor(QMainWindow):
         self.restore_tick = self.timeline.value() if old == self.media.currentData() else 0
         self.show_media()
         self.restore_tick = 0
-        self.view.fitInView(self.scene.sceneRect(), Qt.AspectRatioMode.KeepAspectRatio)
+        self.view.fit_scene()
 
     def select(self, index):
         if not 0 <= index < len(self.layers()):
@@ -634,38 +655,6 @@ class Editor(QMainWindow):
             if not isinstance(edits,dict) or set(edits)-set(keys):
                 raise ValueError("入出力・処理・エンコード設定を指定してください")
             self.update_document({**{k:v for k,v in self.document.items() if k not in keys}, **edits})
-
-    def graph_line(self, field):
-        if self.index is None or self.layers()[self.index]["type"] != "graph":
-            return
-        row = json.loads(self.properties.toPlainText())
-        target = row
-        effective = self.processor.config.overlays[self.index]
-        if row.get("series"):
-            labels = [f"{i + 1}. {entry.get('column', '')}" for i, entry in enumerate(row["series"])]
-            choice, ok = choose_item(self, "系列", "変更する線", labels, 0, False)
-            if not ok:
-                return
-            series = labels.index(choice)
-            target = row["series"][series]
-            effective = effective.series[series]
-        if field == "color":
-            initial = QColor(*(effective.line_color or (255, 255, 255)))
-            color = QColorDialog.getColor(initial, self)
-            if not color.isValid():
-                return
-            value = list(color.getRgb()[:3])
-            legacy = "line_color"
-        else:
-            value, ok = QInputDialog.getDouble(self, "グラフの線幅", "線幅",
-                                                effective.line_thickness or 1, 0.01, 1000, 2)
-            if not ok:
-                return
-            legacy = "line_thickness"
-        target.setdefault("style_overrides", {}).setdefault("line", {})[field] = value
-        target.pop(legacy, None)
-        self.properties.setPlainText(json.dumps(row, ensure_ascii=False, indent=2))
-        self.apply_properties()
 
     def icon(self):
         if self.index is None:

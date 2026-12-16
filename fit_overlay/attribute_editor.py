@@ -281,6 +281,8 @@ class AttributeDialog(QDialog):
             item.default = default
             item.value = value
             label = LABEL.get(key, str(key))
+            if prefix[-1:] == ("line",):
+                label = {"color": "線色", "width": "線幅"}.get(key, label)
             item.setText(0, label)
             item.setToolTip(0, ".".join(map(str, path)))
             item.setText(2, "継承／既定" if raw is MISSING else "個別指定")
