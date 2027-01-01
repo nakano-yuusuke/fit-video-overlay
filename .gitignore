@@ -47,3 +47,6 @@ map*.html
 # Exploratory scripts
 test.py
 test2.py
+
+# Windows installer output
+/dist/

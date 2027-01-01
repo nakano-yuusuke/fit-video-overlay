@@ -22,7 +22,7 @@ from PySide6.QtWidgets import (
 
 from .editor_choices import InlinePicker, MediaPicker, choose_item
 from .attribute_editor import AttributeDialog
-from .config import load_processor_config
+from .config import bundled_tool, load_processor_config
 from .pipeline import OverlayVideoProcessor, VIDEO_SUFFIXES, IMAGE_SUFFIXES
 
 # The Linux OpenCV wheel selects its bundled Qt platform plugin on import.
@@ -288,7 +288,8 @@ class Editor(QMainWindow):
         doc = {"input": {"mp4_dir": ".", "fit_path": "activity.fit", "output_dir": "output"},
                "processing": {"overlay_backend": "temp_files"}, "layout": {"reference_resolution":[1920,1080]},
                "encoding": {key: shutil.which(tool) or tool for key, tool in
-                            [("ffmpeg_binary","ffmpeg"),("ffprobe_binary","ffprobe")]},
+                            [("ffmpeg_binary", "ffmpeg"), ("ffprobe_binary", "ffprobe")]
+                            if not bundled_tool(tool)},
                "overlays":[{"id":"time","type":"time","x":20,"y":20,"width":420,"height":80}]}
         path = Path(name)
         tmp = snapshot(path, doc)
@@ -562,7 +563,9 @@ class Editor(QMainWindow):
 
     def edit_attributes(self):
         if self.index is not None:
-            AttributeDialog(self).exec()
+            dialog = AttributeDialog(self)
+            dialog.exec()
+            dialog.deleteLater()
 
     def apply_properties(self):
         if self.index is None:
@@ -574,10 +577,12 @@ class Editor(QMainWindow):
     def add_layer(self):
         if not self.path:
             return
-        kind, ok = choose_item(self, "部品を追加", "種類",
-            ["time", "metric", "text", "graph", "map"], 0, False)
+        kinds = {"日時": "time", "数値（速度・心拍数など）": "metric",
+                 "テキスト（地名など）": "text", "グラフ": "graph", "地図": "map"}
+        label, ok = choose_item(self, "部品を追加", "種類", list(kinds))
         if not ok:
             return
+        kind = kinds[label]
         ids = {row["id"] for row in self.layers()}
         number = 1
         while f"{kind}_{number}" in ids:

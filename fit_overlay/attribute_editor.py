@@ -4,12 +4,14 @@ from dataclasses import asdict
 from pathlib import Path
 import json
 
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QColorDialog, QDialog, QDialogButtonBox, QFileDialog, QHBoxLayout, QInputDialog,
-    QLabel, QLineEdit, QMessageBox, QPushButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout,
+    QLabel, QLineEdit, QMessageBox, QPushButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QTabWidget, QWidget,
 )
 
+from .basic_settings import BasicSettings
 from .editor_choices import choose_item
 from .config import GraphSeriesConfig, parse_processor_config
 from .styles import GRAPH_LEGACY, GRAPH_RC, STYLE_KEYS
@@ -175,21 +177,29 @@ class AttributeDialog(QDialog):
         self.setWindowTitle(f"部品の属性 — {self.row['id']}")
         self.resize(760, 640)
         layout = QVBoxLayout(self)
+        self.tabs = QTabWidget()
+        layout.addWidget(self.tabs)
+        self.basic = BasicSettings(self)
+        self.tabs.addTab(self.basic, "かんたん設定")
+        advanced = QWidget()
+        self.tabs.addTab(advanced, "詳細設定")
+        details = QVBoxLayout(advanced)
         self.search = QLineEdit()
         self.search.setPlaceholderText("属性名で検索（日本語・設定キー）")
-        layout.addWidget(self.search)
+        details.addWidget(self.search)
         self.tree = QTreeWidget()
         self.tree.setExpandsOnDoubleClick(False)
         self.tree.setHeaderLabels(["属性", "値", "設定元"])
         self.tree.setColumnWidth(0, 275)
         self.tree.setColumnWidth(1, 280)
-        layout.addWidget(self.tree)
+        details.addWidget(self.tree)
         self.search.textChanged.connect(self.filter_tree)
         self.validation = QLabel()
         self.validation.setWordWrap(True)
+        self.validation.setTextFormat(Qt.TextFormat.PlainText)
         layout.addWidget(self.validation)
         actions = QHBoxLayout()
-        layout.addLayout(actions)
+        details.addLayout(actions)
         self.actions = {}
         for title, callback in [("値を編集", self.edit), ("項目を追加", self.add),
                                 ("継承に戻す／削除", self.remove), ("null を指定", self.clear_value)]:
@@ -200,10 +210,20 @@ class AttributeDialog(QDialog):
         self.tree.currentItemChanged.connect(self.update_actions)
         self.tree.itemDoubleClicked.connect(lambda *_: self.guard(self.edit))
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        buttons.button(QDialogButtonBox.StandardButton.Ok).setText("変更を反映")
+        buttons.button(QDialogButtonBox.StandardButton.Cancel).setText("キャンセル")
         buttons.accepted.connect(lambda: self.guard(self.apply))
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
         self.refresh()
+        self.basic.load()
+        self.tabs.currentChanged.connect(self.change_tab)
+
+    def change_tab(self, index):
+        if index == 0:
+            self.basic.load()
+        else:
+            self.refresh()
 
     def update_actions(self, item, previous=None):
         path = item.path if item else ()
@@ -349,7 +369,8 @@ class AttributeDialog(QDialog):
             # Multi-field settings (for example four directional icons) can be
             # incomplete until the final field has been entered.
             self.validation.setText(str(exc))
-        self.refresh(path)
+        if self.tabs.currentIndex() == 1:
+            self.refresh(path)
 
     def edit(self):
         item = self.tree.currentItem()

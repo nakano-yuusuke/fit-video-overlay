@@ -700,14 +700,8 @@ def parse_processor_config(raw: dict, base_dir: Path) -> ProcessorConfig:
         copy_audio=bool(encoding.get("copy_audio", True)),
         output_mode=output_mode,
         noautorotate=bool(encoding.get("noautorotate", False)),
-        ffmpeg_binary=_resolve_path(
-            base_dir,
-            encoding.get("ffmpeg_binary", "/usr/bin/ffmpeg"),
-        ),
-        ffprobe_binary=_resolve_path(
-            base_dir,
-            encoding.get("ffprobe_binary", "/usr/bin/ffprobe"),
-        ),
+        ffmpeg_binary=_video_tool(base_dir, encoding, "ffmpeg"),
+        ffprobe_binary=_video_tool(base_dir, encoding, "ffprobe"),
         max_parallel_videos=int(processing.get("max_parallel_videos", 1)),
         overlay_backend=overlay_backend,
         process_start_method=process_start_method,
@@ -2884,6 +2878,18 @@ def _string_tuple(value: Any, name: str) -> tuple[str, ...]:
     if any(not item for item in result):
         raise ValueError(f"{name}には空文字を指定できません。")
     return result
+
+
+def bundled_tool(name: str) -> Path | None:
+    executable = Path(__file__).resolve().parents[1] / "bin" / f"{name}.exe"
+    return executable if executable.is_file() else None
+
+
+def _video_tool(base_dir: Path, encoding: dict, name: str) -> Path:
+    configured = _resolve_path(base_dir, encoding.get(f"{name}_binary", f"/usr/bin/{name}"))
+    if configured.is_file():
+        return configured
+    return bundled_tool(name) or configured
 
 
 def _resolve_path(base_dir: Path, value: Any) -> Path:

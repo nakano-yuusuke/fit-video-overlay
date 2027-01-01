@@ -57,6 +57,8 @@ class InlinePicker(QWidget):
             else:
                 QApplication.instance().removeEventFilter(self)
         self.choices.setVisible(opened)
+        if self.overlay and not opened:
+            self.choices.setParent(self)
         if opened and self.index >= 0:
             self.choices.setCurrentRow(self.index)
             self.choices.scrollToItem(self.choices.currentItem())

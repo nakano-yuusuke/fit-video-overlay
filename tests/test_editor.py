@@ -90,6 +90,7 @@ def test_attribute_dialog_edits_inherited_and_nested_settings(tmp_path, monkeypa
     editor.open_path(path)
 
     def change_width(dialog):
+        dialog.tabs.setCurrentIndex(1)
         dialog.tree.setCurrentItem(dialog.nodes[("line", "width")])
         monkeypatch.setattr(QInputDialog, "getDouble", lambda *a, **kw: (4.5, True))
         dialog.edit()
@@ -156,4 +157,44 @@ def test_media_list_closes_before_loading_and_on_reselection(tmp_path):
     QTest.keyClick(picker.choices, Qt.Key.Key_Escape)
     assert picker.currentData() == str(paths[26])
     assert picker.choices.isHidden()
+    editor.close()
+
+
+def test_basic_speed_units_and_opacity_are_one_edit(tmp_path):
+    from PySide6.QtWidgets import QSlider
+    from fit_overlay.attribute_editor import AttributeDialog
+    from fit_overlay.editor_choices import InlinePicker
+
+    app = QApplication.instance() or QApplication([])
+    path = tmp_path / "speed.json"
+    raw = {
+        "input": {"mp4_dir": ".", "output_dir": "out", "fit_path": "ride.fit"},
+        "overlays": [dict(id="graph", type="graph", column="speed", x=10, y=10,
+                          width=400, height=120, value_format="Speed {value:.2f}")],
+    }
+    path.write_text(json.dumps(raw), encoding="utf-8")
+    editor = Editor()
+    editor.open_path(path)
+    dialog = AttributeDialog(editor)
+    dialog.show()
+    app.processEvents()
+    assert dialog.tabs.currentWidget() is dialog.basic
+    picker = next(p for p in dialog.basic.findChildren(InlinePicker)
+                  if p.button.accessibleName() == "表示するデータと単位")
+    picker.button.click()
+    picker.choose(picker.choices.item(0))
+    dialog.basic.findChild(QSlider).setValue(60)
+    dialog.tabs.setCurrentIndex(1)
+    assert dialog.nodes[("multiplier",)].value == 3.6
+    dialog.tabs.setCurrentIndex(0)
+    assert dialog.basic.findChild(QSlider).value() == 60
+    assert editor.document == raw
+    dialog.apply()
+    graph = editor.processor.config.overlays[0]
+    assert graph.background_alpha == 0.6
+    assert graph.value_format.format(value=12.3) == "12.3 km/h"
+    assert graph.multiplier == 3.6
+    editor.history(False)
+    assert editor.document == raw
+    editor.save()
     editor.close()
